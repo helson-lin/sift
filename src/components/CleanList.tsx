@@ -17,7 +17,7 @@ import {
   Shield,
   X,
 } from "lucide-react";
-import { Sift, type FileEntry, type JunkCandidate } from "../mygo";
+import { Sift, type DuplicateGroup, type FileEntry, type JunkCandidate } from "../mygo";
 import type { Locale, Messages } from "../i18n";
 import { folderBaseName, formatBytes, formatShortDate } from "../utils/format";
 
@@ -34,6 +34,7 @@ export interface CleanCategoryChip {
 interface CleanListProps {
   candidates: JunkCandidate[];
   largestFiles: FileEntry[];
+  duplicateGroups: DuplicateGroup[];
   totalFolderSize: number;
   isSystemCaches: boolean;
   filter: CleanFilter;
@@ -44,6 +45,8 @@ interface CleanListProps {
   cutoffDays: number;
   selectedPaths: Set<string>;
   onTogglePath: (path: string) => void;
+  onToggleRange: (paths: string[], select: boolean) => void;
+  onSwitchDuplicateKeep: (oldKeepPath: string, newKeepPath: string) => void;
   onSelectMany: (paths: string[]) => void;
   onClearSelection: () => void;
   onQuickLook: (path: string) => void;
@@ -159,7 +162,7 @@ interface FileRowProps {
   expanded: boolean;
   onHoverPath: (path: string | null) => void;
   onToggleExpand: () => void;
-  onToggleCheck: () => void;
+  onToggleCheck: (shiftKey?: boolean) => void;
   onQuickLook: () => void;
   onRevealInFinder: () => void;
   onProtect: () => void;
@@ -218,13 +221,13 @@ const FileRow: React.FC<FileRowProps> = memo(({
           role="button"
           tabIndex={0}
           aria-pressed={checked}
-          onClick={onToggleCheck}
+          onClick={(e) => onToggleCheck(e.shiftKey)}
           onMouseEnter={() => onHoverPath(item.isDir ? null : item.path)}
           onMouseLeave={() => onHoverPath(null)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              onToggleCheck();
+              onToggleCheck(e.shiftKey);
             } else if (e.key === " " && !item.isDir) {
               e.preventDefault();
               onQuickLook();
@@ -493,6 +496,7 @@ const PAGE_SIZE = 48;
 export const CleanList: React.FC<CleanListProps> = memo(({
   candidates,
   largestFiles,
+  duplicateGroups,
   totalFolderSize,
   isSystemCaches,
   filter,
@@ -503,6 +507,8 @@ export const CleanList: React.FC<CleanListProps> = memo(({
   cutoffDays,
   selectedPaths,
   onTogglePath,
+  onToggleRange,
+  onSwitchDuplicateKeep,
   onSelectMany,
   onClearSelection,
   onQuickLook,
@@ -517,12 +523,41 @@ export const CleanList: React.FC<CleanListProps> = memo(({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
+  const [expandedDupGroups, setExpandedDupGroups] = useState<Set<string>>(() => new Set());
+  const [keepOverrides, setKeepOverrides] = useState<Record<string, string>>({});
   const [renderLimit, setRenderLimit] = useState<number>(PAGE_SIZE);
   const hoveredFileRef = useRef<string | null>(null);
+  const lastClickedPathRef = useRef<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const inlineSearchInputRef = useRef<HTMLInputElement | null>(null);
   const deferredCutoff = useDeferredValue(cutoffDays);
   const deferredQuery = useDeferredValue(searchQuery.trim().toLowerCase());
+
+  // Default expand first duplicate group when entering dup view or receiving new groups
+  useEffect(() => {
+    const firstHash = duplicateGroups[0]?.hash;
+    setExpandedDupGroups(firstHash ? new Set([firstHash]) : new Set());
+    setKeepOverrides({});
+  }, [duplicateGroups]);
+
+  const visibleDupGroups = useMemo(() => {
+    const active = duplicateGroups.filter((g) => g.files.length >= 2);
+    if (!deferredQuery) return active;
+    return active.filter((g) =>
+      g.files.some(
+        (f) =>
+          f.name.toLowerCase().includes(deferredQuery) ||
+          f.relPath.toLowerCase().includes(deferredQuery),
+      ),
+    );
+  }, [duplicateGroups, deferredQuery]);
+
+  const getKeptPathForGroup = (g: DuplicateGroup): string => {
+    const override = keepOverrides[g.hash];
+    if (override && g.files.some((f) => f.path === override)) return override;
+    const rec = g.files.find((f) => f.recommend === "keep");
+    return rec ? rec.path : (g.files[0]?.path ?? "");
+  };
 
   // Finder-style Space shortcut for Quick Look + Cmd/Ctrl+F for instant search
   useEffect(() => {
@@ -650,17 +685,46 @@ export const CleanList: React.FC<CleanListProps> = memo(({
     }
   };
 
-  // Smart Select: in junk tabs, only selects SAFE items so users never accidentally stage personal review files
-  const smartSelectable = useMemo(() => {
-    if (filter === "large") {
-      return deferredQuery ? visible : [];
+  // Smart Select: in junk tabs, only selects SAFE items; in grouped dup tab, selects non-kept copies
+  const smartSelectablePaths = useMemo(() => {
+    if (filter === "dup" && visibleDupGroups.length > 0) {
+      const out: string[] = [];
+      for (const g of visibleDupGroups) {
+        const keepPath = getKeptPathForGroup(g);
+        for (const f of g.files) {
+          if (f.path !== keepPath) out.push(f.path);
+        }
+      }
+      return out;
     }
-    return visible.filter((v) => v.safety === "safe");
-  }, [filter, visible, deferredQuery]);
+    if (filter === "large") {
+      return deferredQuery ? visible.map((v) => v.path) : [];
+    }
+    return visible.filter((v) => v.safety === "safe").map((v) => v.path);
+  }, [filter, visible, visibleDupGroups, keepOverrides, deferredQuery]);
 
   const allSmartSelected =
-    smartSelectable.length > 0 &&
-    smartSelectable.every((v) => selectedPaths.has(v.path));
+    smartSelectablePaths.length > 0 &&
+    smartSelectablePaths.every((p) => selectedPaths.has(p));
+
+  // Cmd/Ctrl+A selects all smart-selectable (safe) items when not typing in an input
+  useEffect(() => {
+    const onSelectAllKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA") return;
+        if (smartSelectablePaths.length === 0) return;
+        e.preventDefault();
+        if (allSmartSelected) {
+          onClearSelection();
+        } else {
+          onSelectMany(smartSelectablePaths);
+        }
+      }
+    };
+    window.addEventListener("keydown", onSelectAllKey);
+    return () => window.removeEventListener("keydown", onSelectAllKey);
+  }, [smartSelectablePaths, allSmartSelected, onSelectMany, onClearSelection]);
 
   const filterOptions: Array<{ key: CleanFilter; label: string }> = [
     { key: "all", label: t.all },
@@ -788,20 +852,20 @@ export const CleanList: React.FC<CleanListProps> = memo(({
               )}
             </button>
 
-            {(selectedPaths.size > 0 || smartSelectable.length > 0) && (
+            {(selectedPaths.size > 0 || smartSelectablePaths.length > 0) && (
               <button
                 type="button"
                 className="d-btn d-btn-ghost sub"
                 style={
-                  !allSmartSelected && smartSelectable.length > 0 && filter !== "large"
+                  !allSmartSelected && smartSelectablePaths.length > 0 && filter !== "large"
                     ? { color: "var(--emerald)", fontWeight: 600 }
                     : undefined
                 }
                 onClick={() => {
                   if (allSmartSelected || (filter === "large" && !deferredQuery && selectedPaths.size > 0)) {
                     onClearSelection();
-                  } else if (smartSelectable.length > 0) {
-                    onSelectMany(smartSelectable.map((v) => v.path));
+                  } else if (smartSelectablePaths.length > 0) {
+                    onSelectMany(smartSelectablePaths);
                   }
                 }}
               >
@@ -809,7 +873,7 @@ export const CleanList: React.FC<CleanListProps> = memo(({
                   ? t.clearSel
                   : filter === "large"
                     ? t.selectAll
-                    : t.selectSafe(smartSelectable.length)}
+                    : t.selectSafe(smartSelectablePaths.length)}
               </button>
             )}
           </div>
@@ -898,8 +962,204 @@ export const CleanList: React.FC<CleanListProps> = memo(({
         className="d-scroll flex-1 min-h-0 px-2.5 py-1.5 flex flex-col gap-0.5"
       >
 
-      {/* All-Clear Zero State */}
-      {visible.length === 0 ? (
+      {/* Grouped Duplicate View when on Dup tab */}
+      {filter === "dup" && duplicateGroups.length > 0 ? (
+        visibleDupGroups.length === 0 ? (
+          <div className="flex-1 flex flex-col items-center justify-center text-center px-5 py-7 gap-2.5">
+            <div
+              className="w-11 h-11 rounded-full inline-flex items-center justify-center"
+              style={{ background: "var(--emerald-soft)", color: "var(--emerald)" }}
+            >
+              <Check size={20} strokeWidth={2.2} />
+            </div>
+            <div className="text-[15px] font-semibold tracking-[-0.015em]" style={{ color: "var(--ink-1)" }}>
+              {t.clearTitle}
+            </div>
+          </div>
+        ) : (
+          visibleDupGroups.slice(0, renderLimit).map((grp) => {
+            const exp = expandedDupGroups.has(grp.hash);
+            const keepPath = getKeptPathForGroup(grp);
+            const repFile = grp.files.find((f) => f.path === keepPath) ?? grp.files[0];
+            return (
+              <div key={grp.hash} className="d-row-shell relative rounded-[10px] overflow-hidden shrink-0">
+                <div
+                  className="rounded-[10px] transition-[background-color,border-color] duration-150"
+                  style={{
+                    background: exp ? "var(--surface)" : "var(--win-bg)",
+                    border: exp ? "1px solid var(--line-ctrl)" : "1px solid transparent",
+                  }}
+                >
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={exp}
+                    onClick={() =>
+                      setExpandedDupGroups((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(grp.hash)) next.delete(grp.hash);
+                        else next.add(grp.hash);
+                        return next;
+                      })
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setExpandedDupGroups((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(grp.hash)) next.delete(grp.hash);
+                          else next.add(grp.hash);
+                          return next;
+                        });
+                      }
+                    }}
+                    className="flex items-center gap-2.5 px-2.5 py-2 cursor-pointer hover:bg-[var(--surface)] rounded-[10px]"
+                  >
+                    <span
+                      className="w-[26px] h-[26px] rounded-[6px] inline-flex items-center justify-center shrink-0"
+                      style={{
+                        background: "var(--surface-muted)",
+                        border: "1px solid var(--line-subtle)",
+                        color: "var(--ink-1)",
+                      }}
+                    >
+                      <Copy size={13} strokeWidth={1.75} />
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[12.5px] font-semibold truncate" style={{ color: "var(--ink-1)" }}>
+                        {repFile?.name ?? grp.hash.slice(0, 12)}
+                      </div>
+                      <div className="text-[11px] tabular truncate" style={{ color: "var(--ink-3)" }}>
+                        {t.dupGroupMeta(grp.files.length, formatBytes(grp.reclaimable))}
+                      </div>
+                    </div>
+                    <span className="text-[12px] font-semibold tabular shrink-0" style={{ color: "var(--ink-1)" }}>
+                      {formatBytes(grp.size)}
+                    </span>
+                    <ChevronRight
+                      size={13}
+                      strokeWidth={1.8}
+                      className="shrink-0 transition-transform duration-200"
+                      style={{
+                        color: exp ? "var(--ink-2)" : "var(--ink-3)",
+                        transform: exp ? "rotate(90deg)" : "rotate(0deg)",
+                      }}
+                    />
+                  </div>
+
+                  <div className={`d-collapse ${exp ? "open" : ""}`} aria-hidden={!exp}>
+                    <div className="d-collapse-inner">
+                      <div className="pb-2">
+                        <div
+                          className="ml-[21px] mr-2.5 pl-[16px] pt-1 pb-0.5 flex flex-col gap-1"
+                          style={{ borderLeft: "1px solid var(--line-ctrl)" }}
+                        >
+                          {grp.files.map((f) => {
+                            const isKept = f.path === keepPath;
+                            const isChecked = !isKept && selectedPaths.has(f.path);
+                            return (
+                              <div
+                                key={f.path}
+                                onMouseEnter={() => handleHoverPath(f.path)}
+                                onMouseLeave={() => handleHoverPath(null)}
+                                className="group flex items-center gap-2 min-h-[30px] px-1.5 py-1 rounded-[6px] text-[12px] hover:bg-[var(--surface-hover)]"
+                              >
+                                {isKept ? (
+                                  <span
+                                    className="inline-flex items-center px-1.5 py-[1px] rounded-[4px] text-[10px] font-semibold shrink-0"
+                                    style={{
+                                      background: "var(--emerald-soft)",
+                                      color: "var(--emerald)",
+                                    }}
+                                  >
+                                    {t.dupKeep}
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    role="checkbox"
+                                    aria-checked={isChecked}
+                                    aria-label={f.relPath}
+                                    tabIndex={exp ? 0 : -1}
+                                    onClick={() => onTogglePath(f.path)}
+                                    className={`d-chk shrink-0 ${isChecked ? "on" : ""}`}
+                                  >
+                                    {isChecked && <Check size={11} strokeWidth={2.75} />}
+                                  </button>
+                                )}
+
+                                <div
+                                  className="flex-1 min-w-0 cursor-pointer"
+                                  onClick={() => {
+                                    if (!isKept) onTogglePath(f.path);
+                                  }}
+                                >
+                                  <div
+                                    className="text-[11.5px] font-medium truncate"
+                                    style={{ color: "var(--ink-1)" }}
+                                    title={f.relPath}
+                                  >
+                                    {f.relPath}
+                                  </div>
+                                  <div className="text-[10px] tabular" style={{ color: "var(--ink-3)" }}>
+                                    {formatShortDate(f.modifiedAt, locale)}
+                                  </div>
+                                </div>
+
+                                <span className="inline-flex items-center gap-1 shrink-0">
+                                  {!isKept && (
+                                    <button
+                                      type="button"
+                                      tabIndex={exp ? 0 : -1}
+                                      onClick={() => {
+                                        setKeepOverrides((prev) => ({ ...prev, [grp.hash]: f.path }));
+                                        onSwitchDuplicateKeep(keepPath, f.path);
+                                      }}
+                                      className="h-[20px] px-1.5 rounded-[5px] text-[10px] font-medium border-none cursor-pointer opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                                      style={{
+                                        background: "var(--surface-muted)",
+                                        color: "var(--ink-2)",
+                                      }}
+                                    >
+                                      {t.dupKeepThis}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    tabIndex={exp ? 0 : -1}
+                                    aria-label={`${t.quickLook}: ${f.name}`}
+                                    title={t.quickLook}
+                                    onClick={() => onQuickLook(f.path)}
+                                    className="w-5 h-5 rounded-[5px] inline-flex items-center justify-center border-none bg-transparent hover:bg-[var(--surface-muted)] cursor-pointer opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                                    style={{ color: "var(--ink-2)" }}
+                                  >
+                                    <Eye size={11.5} strokeWidth={1.85} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    tabIndex={exp ? 0 : -1}
+                                    aria-label={`${t.finder}: ${f.name}`}
+                                    title={t.finder}
+                                    onClick={() => onRevealInFinder(f.path)}
+                                    className="w-5 h-5 rounded-[5px] inline-flex items-center justify-center border-none bg-transparent hover:bg-[var(--surface-muted)] cursor-pointer opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                                    style={{ color: "var(--ink-2)" }}
+                                  >
+                                    <ExternalLink size={11.5} strokeWidth={1.85} />
+                                  </button>
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )
+      ) : visible.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center text-center px-5 py-7 gap-2.5">
           <div
             className="w-11 h-11 rounded-full inline-flex items-center justify-center"
@@ -968,7 +1228,22 @@ export const CleanList: React.FC<CleanListProps> = memo(({
                 return next;
               })
             }
-            onToggleCheck={() => onTogglePath(item.path)}
+            onToggleCheck={(shiftKey) => {
+              if (shiftKey && lastClickedPathRef.current) {
+                const startIdx = visible.findIndex((v) => v.path === lastClickedPathRef.current);
+                const endIdx = visible.findIndex((v) => v.path === item.path);
+                if (startIdx >= 0 && endIdx >= 0) {
+                  const [lo, hi] = startIdx <= endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+                  const rangePaths = visible.slice(lo, hi + 1).map((v) => v.path);
+                  const shouldSelect = !selectedPaths.has(item.path);
+                  onToggleRange(rangePaths, shouldSelect);
+                  lastClickedPathRef.current = item.path;
+                  return;
+                }
+              }
+              lastClickedPathRef.current = item.path;
+              onTogglePath(item.path);
+            }}
             onQuickLook={() => onQuickLook(item.path)}
             onRevealInFinder={() => onRevealInFinder(item.path)}
             onProtect={() => onProtect(item.path, item.name)}

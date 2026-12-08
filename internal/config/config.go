@@ -13,9 +13,10 @@ import (
 // DefaultConfig returns sensible macOS defaults for junk analysis & protection.
 func DefaultConfig() model.AppConfig {
 	return model.AppConfig{
-		Language:  "system",
-		Theme:     "system",
-		Whitelist: []string{},
+		Language:      "system",
+		Theme:         "system",
+		Whitelist:     []string{},
+		RecentFolders: []string{},
 		Rules: model.RuleConfig{
 			InstallerAgeDays:      14,
 			StaleFileDays:         90,
@@ -128,6 +129,25 @@ func normalizeConfig(cfg model.AppConfig) model.AppConfig {
 		}
 	}
 	cfg.Whitelist = cleaned
+
+	const maxRecentFolders = 5
+	recentSeen := make(map[string]struct{}, len(cfg.RecentFolders))
+	recentCleaned := make([]string, 0, maxRecentFolders)
+	for _, p := range cfg.RecentFolders {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		cp := filepath.Clean(p)
+		if _, ok := recentSeen[cp]; !ok {
+			recentSeen[cp] = struct{}{}
+			recentCleaned = append(recentCleaned, cp)
+			if len(recentCleaned) >= maxRecentFolders {
+				break
+			}
+		}
+	}
+	cfg.RecentFolders = recentCleaned
 	return cfg
 }
 
@@ -137,6 +157,7 @@ func (s *Store) Get() model.AppConfig {
 	defer s.mu.RUnlock()
 	out := s.cfg
 	out.Whitelist = append([]string{}, s.cfg.Whitelist...)
+	out.RecentFolders = append([]string{}, s.cfg.RecentFolders...)
 	return out
 }
 
@@ -157,7 +178,22 @@ func (s *Store) Save(cfg model.AppConfig) (model.AppConfig, error) {
 	}
 	out := s.cfg
 	out.Whitelist = append([]string{}, s.cfg.Whitelist...)
+	out.RecentFolders = append([]string{}, s.cfg.RecentFolders...)
 	return out, nil
+}
+
+// AddRecentFolder prepends a folder path to the recent-folders list and persists it.
+func (s *Store) AddRecentFolder(target string) (model.AppConfig, error) {
+	cleanTarget := filepath.Clean(strings.TrimSpace(target))
+	if cleanTarget == "" || cleanTarget == "." {
+		return s.Get(), nil
+	}
+	cfg := s.Get()
+	next := make([]string, 0, len(cfg.RecentFolders)+1)
+	next = append(next, cleanTarget)
+	next = append(next, cfg.RecentFolders...)
+	cfg.RecentFolders = next
+	return s.Save(cfg)
 }
 
 // AddWhitelist adds a path to the whitelist and persists it.

@@ -162,6 +162,23 @@ export interface Messages {
   tOrgDone: (n: number) => string;
   tUndoDone: (n: number) => string;
   tSelectAll: (n: number) => string;
+  // Usability enhancements
+  recentFolders: string;
+  removeFromBatch: string;
+  tTrashedPartial: (trashed: number, failed: number, size: string) => string;
+  trashFailedTitle: (n: number) => string;
+  dismiss: string;
+  orgIncludeDirs: string;
+  orgToggleGroup: (folder: string) => string;
+  undoDetail: (folder: string, count: number) => string;
+  dupGroupMeta: (copies: number, size: string) => string;
+  dupKeep: string;
+  dupKeepThis: string;
+  // Window Controls (non-macOS)
+  winMinimize: string;
+  winMaximize: string;
+  winRestore: string;
+  winClose: string;
 }
 
 export function baseName(p?: string): string {

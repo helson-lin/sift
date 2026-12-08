@@ -8,6 +8,7 @@ export interface AppConfig {
   language: string;
   theme: string;
   whitelist: string[];
+  recentFolders: string[];
   rules: RuleConfig;
 }
 

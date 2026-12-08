@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 
 	"sift/internal/analyzer"
@@ -169,6 +170,7 @@ func (d *Sift) ScanFolder(ctx context.Context, req model.ScanRequest) (model.Sca
 		return model.ScanReport{}, err
 	}
 
+	_, _ = d.store.AddRecentFolder(req.Path)
 	return analyzer.BuildReport(scanRes, cfg), nil
 }
 
@@ -353,6 +355,7 @@ func main() {
 			BackgroundColor:      "light-dark(#f8f8fa, #1e1e1f)",
 			TitleBarStyle:        mygo.TitleBarHiddenInset,
 			TrafficLightPosition: &mygo.Point{X: 16, Y: 18},
+			HideWindowButtons:    runtime.GOOS != "darwin",
 			StateKey:             "sift-compact-v3",
 			URL:                  "/",
 		})

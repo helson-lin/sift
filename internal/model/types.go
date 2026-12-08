@@ -13,10 +13,11 @@ type RuleConfig struct {
 
 // AppConfig is persisted user configuration (whitelist + analysis rules + UI prefs).
 type AppConfig struct {
-	Language  string     `json:"language"` // "en" | "zh" | "ja"
-	Theme     string     `json:"theme"`    // "system" | "light" | "dark"
-	Whitelist []string   `json:"whitelist"`
-	Rules     RuleConfig `json:"rules"`
+	Language      string     `json:"language"` // "en" | "zh" | "ja"
+	Theme         string     `json:"theme"`    // "system" | "light" | "dark"
+	Whitelist     []string   `json:"whitelist"`
+	RecentFolders []string   `json:"recentFolders"`
+	Rules         RuleConfig `json:"rules"`
 }
 
 // TaskProgress streams live progress for batch Trash or Organize operations.

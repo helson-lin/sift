@@ -1,6 +1,7 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
+  Clock,
   Folder,
   HardDrive,
   Plus,
@@ -17,6 +18,7 @@ import {
   type ScanProgress,
   type ScanReport,
   type TaskProgress,
+  type TrashItemResult,
   type UndoStatus,
 } from "./mygo";
 import { MESSAGES, resolveLocale } from "./i18n";
@@ -26,6 +28,7 @@ import { OnboardingView } from "./components/OnboardingView";
 import { OrganizeList } from "./components/OrganizeList";
 import { SettingsView } from "./components/SettingsView";
 import { TimeWheel } from "./components/TimeWheel";
+import { WindowControls, usesCustomWindowControls } from "./components/WindowControls";
 import { folderBaseName, formatBytes } from "./utils/format";
 
 type AppMode = "clean" | "organize";
@@ -37,6 +40,7 @@ const DEFAULT_CONFIG: AppConfig = {
   language: "system",
   theme: "system",
   whitelist: [],
+  recentFolders: [],
   rules: {
     installerAgeDays: 14,
     staleFileDays: 90,
@@ -55,6 +59,10 @@ export const App: React.FC = () => {
   const [report, setReport] = useState<ScanReport | null>(null);
 
   const [mode, setMode] = useState<AppMode>("clean");
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("non-darwin", usesCustomWindowControls());
+  }, []);
   const [cleanFilter, setCleanFilter] = useState<CleanFilter>("all");
   const [categoryChip, setCategoryChip] = useState<string | null>(null);
   const [cutoffDays, setCutoffDays] = useState<number>(30);
@@ -66,8 +74,10 @@ export const App: React.FC = () => {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [cleanupPreview, setCleanupPreview] = useState<CleanupPreview | null>(null);
+  const [trashFailures, setTrashFailures] = useState<TrashItemResult[]>([]);
 
   const [orgStrategy, setOrgStrategy] = useState<OrganizeStrategy>("by_type");
+  const [organizeDirs, setOrganizeDirs] = useState(false);
   const [orgPlan, setOrgPlan] = useState<OrganizePlan | null>(null);
   const [loadingOrgPlan, setLoadingOrgPlan] = useState(false);
   const [excludedOrgPaths, setExcludedOrgPaths] = useState<Set<string>>(new Set());
@@ -83,6 +93,7 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const previewReqIdRef = useRef<number>(0);
+  const rulesDirtyRef = useRef<boolean>(false);
 
   const isSystemCaches = selectedPath === SYSTEM_CACHES_PATH;
   const locale = resolveLocale(config.language);
@@ -118,6 +129,31 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("click", onDocClick);
   }, [folderMenuOpen]);
 
+  // Global Escape key: dismiss popover -> preview drawer -> settings screen
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (folderMenuOpen) {
+        e.preventDefault();
+        setFolderMenuOpen(false);
+      } else if (drawerOpen) {
+        e.preventDefault();
+        setDrawerOpen(false);
+      } else if (settingsOpen) {
+        e.preventDefault();
+        setSettingsOpen(false);
+        if (rulesDirtyRef.current && selectedPath) {
+          rulesDirtyRef.current = false;
+          void handleScanRef.current(selectedPath);
+        }
+      }
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [folderMenuOpen, drawerOpen, settingsOpen, selectedPath]);
+
   const handleScan = useCallback(
     async (targetPath: string) => {
       if (!targetPath) return;
@@ -125,6 +161,7 @@ export const App: React.FC = () => {
       setFolderMenuOpen(false);
       setDrawerOpen(false);
       setCleanupPreview(null);
+      setTrashFailures([]);
       setSelectedPaths(new Set());
       setCategoryChip(null);
       setOrgPlan(null);
@@ -147,6 +184,15 @@ export const App: React.FC = () => {
           ? await Sift.scanSystemCaches()
           : await Sift.scanFolder({ path: targetPath });
         setReport(res);
+        if (!isCaches) {
+          setConfig((prev) => {
+            const nextRecent = [
+              targetPath,
+              ...(prev.recentFolders ?? []).filter((p) => p !== targetPath),
+            ].slice(0, 5);
+            return { ...prev, recentFolders: nextRecent };
+          });
+        }
 
         if (isCaches) {
           setCleanFilter("all");
@@ -166,7 +212,9 @@ export const App: React.FC = () => {
         );
       } catch (err) {
         const msg = String(err);
-        if (!msg.includes("canceled")) {
+        if (msg.includes("canceled")) {
+          showToast(t.tCanceled);
+        } else {
           showToast(msg);
         }
       } finally {
@@ -231,7 +279,7 @@ export const App: React.FC = () => {
           rootPath: selectedPath,
           strategy: orgStrategy,
           includeHidden: config.rules.includeHidden,
-          organizeDirs: false,
+          organizeDirs,
           language: locale,
         });
         if (!cancelled) setOrgPlan(plan);
@@ -245,7 +293,7 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [mode, selectedPath, orgStrategy, config.rules.includeHidden, locale, showToast]);
+  }, [mode, selectedPath, orgStrategy, organizeDirs, config.rules.includeHidden, locale, showToast]);
 
   const handlePickFolder = useCallback(async () => {
     setFolderMenuOpen(false);
@@ -350,6 +398,15 @@ export const App: React.FC = () => {
         list.push({ path: f.path, name: f.name, size: f.size, isDir: f.isDir });
       }
     }
+    for (const grp of report.duplicateGroups ?? []) {
+      for (const df of grp.files) {
+        if (selectedPaths.has(df.path) && !seen.has(df.path)) {
+          seen.add(df.path);
+          sum += df.size;
+          list.push({ path: df.path, name: df.name, size: df.size, isDir: false });
+        }
+      }
+    }
     return { selectedBytes: sum, selectedCandidates: list };
   }, [report, selectedPaths]);
 
@@ -360,6 +417,64 @@ export const App: React.FC = () => {
       if (next.has(path)) next.delete(path);
       else next.add(path);
       return next;
+    });
+  }, []);
+
+  const handleToggleRange = useCallback((paths: string[], select: boolean) => {
+    setDrawerOpen(false);
+    setSelectedPaths((prev) => {
+      const next = new Set(prev);
+      for (const p of paths) {
+        if (select) next.add(p);
+        else next.delete(p);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSwitchDuplicateKeep = useCallback((oldKeepPath: string, newKeepPath: string) => {
+    setDrawerOpen(false);
+    setSelectedPaths((prev) => {
+      const next = new Set(prev);
+      const wasSelected = next.has(newKeepPath);
+      next.delete(newKeepPath);
+      if (wasSelected && oldKeepPath) {
+        next.add(oldKeepPath);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleRemoveFromSelection = useCallback((path: string) => {
+    setSelectedPaths((prev) => {
+      const next = new Set(prev);
+      next.delete(path);
+      if (next.size === 0) {
+        setDrawerOpen(false);
+      }
+      return next;
+    });
+    setCleanupPreview((prev) => {
+      if (!prev) return prev;
+      const items = prev.items.filter((it) => it.path !== path);
+      let totalSize = 0;
+      let allowedCount = 0;
+      let blockedCount = 0;
+      for (const it of items) {
+        if (it.blocked) blockedCount++;
+        else {
+          allowedCount++;
+          totalSize += it.size;
+        }
+      }
+      return {
+        ...prev,
+        totalCount: items.length,
+        allowedCount,
+        blockedCount,
+        totalSize,
+        items,
+      };
     });
   }, []);
 
@@ -457,10 +572,22 @@ export const App: React.FC = () => {
         }
         return false;
       });
+      const nextDuplicateGroups = (prev.duplicateGroups ?? [])
+        .map((grp) => {
+          const remaining = grp.files.filter((f) => !removed.has(f.path));
+          return {
+            ...grp,
+            files: remaining,
+            fileCount: remaining.length,
+            reclaimable: remaining.length >= 2 ? grp.size * (remaining.length - 1) : 0,
+          };
+        })
+        .filter((grp) => grp.files.length >= 2);
       return {
         ...prev,
         junkCandidates: nextCandidates,
         largestFiles: nextLargest,
+        duplicateGroups: nextDuplicateGroups,
         summary: {
           ...prev.summary,
           totalSize: Math.max(0, prev.summary.totalSize - removedJunkTotal - removedLargeOnly),
@@ -493,8 +620,16 @@ export const App: React.FC = () => {
         trashedSet.forEach((p) => next.delete(p));
         return next;
       });
+      const failedItems = res.results.filter((r) => !r.success);
+      setTrashFailures(failedItems);
       setCleanupPreview(null);
-      showToast(t.tTrashed(res.trashedCount, formatBytes(res.reclaimedBytes)));
+      if (failedItems.length > 0) {
+        showToast(
+          t.tTrashedPartial(res.trashedCount, failedItems.length, formatBytes(res.reclaimedBytes)),
+        );
+      } else {
+        showToast(t.tTrashed(res.trashedCount, formatBytes(res.reclaimedBytes)));
+      }
     } catch (err) {
       const msg = String(err);
       if (msg.includes("canceled")) {
@@ -553,8 +688,23 @@ export const App: React.FC = () => {
     }
   }, [selectedPath, handleScan, showToast, t]);
 
+  const handleCancelScan = useCallback(() => {
+    void Sift.cancelScan();
+  }, []);
+
   const handleCancelTask = useCallback(() => {
     void Sift.cancelTask();
+  }, []);
+
+  const handleToggleGroupExclude = useCallback((sourcePaths: string[], exclude: boolean) => {
+    setExcludedOrgPaths((prev) => {
+      const next = new Set(prev);
+      for (const p of sourcePaths) {
+        if (exclude) next.add(p);
+        else next.delete(p);
+      }
+      return next;
+    });
   }, []);
 
   const handleProtect = useCallback(
@@ -579,29 +729,38 @@ export const App: React.FC = () => {
   const handleUpdateConfig = useCallback(
     async (nextCfg: AppConfig, shouldRescan = false) => {
       setConfig(nextCfg);
+      if (shouldRescan) {
+        rulesDirtyRef.current = true;
+      }
       try {
         const saved = await Sift.saveConfig(nextCfg);
         setConfig(saved);
-        if (shouldRescan && selectedPath) {
-          void handleScan(selectedPath);
-        }
       } catch (err) {
         showToast(String(err));
       }
     },
-    [selectedPath, handleScan, showToast],
+    [showToast],
   );
 
   const handleResetRules = useCallback(async () => {
     try {
       const saved = await Sift.resetRules();
       setConfig(saved);
+      rulesDirtyRef.current = true;
       showToast(t.tReset);
-      if (selectedPath) {
-        void handleScan(selectedPath);
-      }
     } catch (err) {
       showToast(String(err));
+    }
+  }, [showToast, t]);
+
+  const handleCloseSettings = useCallback(() => {
+    setSettingsOpen(false);
+    if (rulesDirtyRef.current && selectedPath) {
+      rulesDirtyRef.current = false;
+      void handleScan(selectedPath);
+    } else {
+      rulesDirtyRef.current = false;
+      showToast(t.tSaved);
     }
   }, [selectedPath, handleScan, showToast, t]);
 
@@ -646,6 +805,11 @@ export const App: React.FC = () => {
     setDrawerOpen(false);
   }, []);
 
+  const customRecentFolders = useMemo(() => {
+    const quickSet = new Set(quickFolders.map((qf) => qf.path));
+    return (config.recentFolders ?? []).filter((p) => p && !quickSet.has(p));
+  }, [config.recentFolders, quickFolders]);
+
   const activeOrganizeCount = orgPlan
     ? Math.max(0, orgPlan.totalFiles - excludedOrgPaths.size)
     : 0;
@@ -688,6 +852,7 @@ export const App: React.FC = () => {
         {isOnboarding ? (
           <OnboardingView
             quickFolders={quickFolders}
+            recentFolders={customRecentFolders}
             onPickFolder={() => void handlePickFolder()}
             onSelectFolder={(p) => void handleScan(p)}
             onScanSystemCaches={() => void handleScan(SYSTEM_CACHES_PATH)}
@@ -751,6 +916,7 @@ export const App: React.FC = () => {
                 >
                   <Settings size={14} strokeWidth={1.75} />
                 </button>
+                <WindowControls t={t} />
               </div>
 
               {/* Native-style Folder Popover */}
@@ -760,7 +926,7 @@ export const App: React.FC = () => {
                 aria-hidden={!folderMenuOpen}
                 inert={!folderMenuOpen}
                 onClick={(e) => e.stopPropagation()}
-                className="d-popover absolute top-[46px] left-[86px] w-[228px] rounded-[10px] p-1 z-40 origin-top-left transition-all duration-150"
+                className="d-popover absolute top-[46px] left-[var(--topbar-pad-left)] w-[228px] rounded-[10px] p-1 z-40 origin-top-left transition-all duration-150"
                 style={{
                   background: "var(--surface)",
                   border: "1px solid var(--line-ctrl)",
@@ -797,6 +963,34 @@ export const App: React.FC = () => {
                   <HardDrive size={13} strokeWidth={1.85} style={{ color: "var(--emerald)" }} />
                   <span className="truncate">{t.systemCaches}</span>
                 </button>
+                {customRecentFolders.length > 0 && (
+                  <>
+                    <div
+                      className="h-px my-1 mx-0.5"
+                      style={{ background: "var(--line-subtle)" }}
+                    />
+                    <div
+                      className="px-2 pt-0.5 pb-1 text-[10px] font-semibold"
+                      style={{ color: "var(--ink-3)" }}
+                    >
+                      {t.recentFolders}
+                    </div>
+                    {customRecentFolders.map((rp) => (
+                      <button
+                        key={rp}
+                        type="button"
+                        role="menuitem"
+                        title={rp}
+                        onClick={() => void handleScan(rp)}
+                        className="w-full h-[28px] px-2 rounded-[6px] border-none bg-transparent hover:bg-[var(--surface-muted)] text-[11.5px] font-medium flex items-center gap-2 cursor-pointer text-left"
+                        style={{ color: "var(--ink-1)" }}
+                      >
+                        <Clock size={12} strokeWidth={1.8} style={{ color: "var(--ink-3)" }} className="shrink-0" />
+                        <span className="truncate">{folderBaseName(rp)}</span>
+                      </button>
+                    ))}
+                  </>
+                )}
                 <div
                   className="h-px my-1 mx-0.5"
                   style={{ background: "var(--line-subtle)" }}
@@ -1031,6 +1225,20 @@ export const App: React.FC = () => {
                           </button>
                         ))}
                       </div>
+                      <div
+                        className="flex items-center justify-between gap-2 mt-2 pt-2 text-[11.5px]"
+                        style={{ borderTop: "1px solid var(--line-subtle)" }}
+                      >
+                        <span style={{ color: "var(--ink-2)" }}>{t.orgIncludeDirs}</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label={t.orgIncludeDirs}
+                          aria-checked={organizeDirs}
+                          onClick={() => setOrganizeDirs((v) => !v)}
+                          className={`d-switch ${organizeDirs ? "on" : ""}`}
+                        />
+                      </div>
                     </div>
 
                     {/* Wide-Mode Organize Target Folder Distribution */}
@@ -1090,6 +1298,7 @@ export const App: React.FC = () => {
                 <CleanList
                   candidates={report?.junkCandidates ?? []}
                   largestFiles={report?.largestFiles ?? []}
+                  duplicateGroups={report?.duplicateGroups ?? []}
                   totalFolderSize={report?.summary.totalSize ?? 0}
                   isSystemCaches={isSystemCaches}
                   filter={cleanFilter}
@@ -1100,6 +1309,8 @@ export const App: React.FC = () => {
                   cutoffDays={cutoffDays}
                   selectedPaths={selectedPaths}
                   onTogglePath={handleTogglePath}
+                  onToggleRange={handleToggleRange}
+                  onSwitchDuplicateKeep={handleSwitchDuplicateKeep}
                   onSelectMany={handleSelectMany}
                   onClearSelection={handleClearSelection}
                   onQuickLook={handleQuickLook}
@@ -1123,6 +1334,9 @@ export const App: React.FC = () => {
                       return next;
                     })
                   }
+                  onToggleGroupExclude={handleToggleGroupExclude}
+                  onQuickLook={handleQuickLook}
+                  onRevealInFinder={handleRevealInFinder}
                   undoStatus={undoStatus}
                   onUndoLast={() => void handleUndoLast()}
                   busy={!!taskProgress || scanning}
@@ -1140,11 +1354,17 @@ export const App: React.FC = () => {
               drawerOpen={drawerOpen}
               preview={cleanupPreview}
               onToggleDrawer={() => void handleToggleDrawer()}
+              onRemoveFromSelection={handleRemoveFromSelection}
               onConfirmTrash={() => void handleConfirmTrash()}
               activeOrganizeCount={activeOrganizeCount}
               onApplyOrganize={() => void handleApplyOrganize()}
+              scanning={scanning}
+              scanProgress={scanProgress}
+              onCancelScan={handleCancelScan}
               taskProgress={taskProgress}
               onCancelTask={handleCancelTask}
+              trashFailures={trashFailures}
+              onDismissFailures={() => setTrashFailures([])}
               t={t}
             />
           </>
@@ -1155,10 +1375,7 @@ export const App: React.FC = () => {
       <SettingsView
         open={settingsOpen}
         config={config}
-        onClose={() => {
-          setSettingsOpen(false);
-          showToast(t.tSaved);
-        }}
+        onClose={handleCloseSettings}
         onUpdateConfig={(next, rescan) => void handleUpdateConfig(next, rescan)}
         onResetRules={() => void handleResetRules()}
         onPickWhitelist={() => void handlePickWhitelist()}

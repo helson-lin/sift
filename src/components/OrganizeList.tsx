@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, ChevronRight, Folder, RotateCcw } from "lucide-react";
+import { Check, ChevronRight, ExternalLink, Eye, Folder, Minus, RotateCcw } from "lucide-react";
 import type { OrganizeAction, OrganizePlan, UndoStatus } from "../mygo";
 import type { Messages } from "../i18n";
 import { folderBaseName, formatBytes } from "../utils/format";
@@ -9,6 +9,9 @@ interface OrganizeListProps {
   loading: boolean;
   excludedPaths: Set<string>;
   onToggleExclude: (sourcePath: string) => void;
+  onToggleGroupExclude: (sourcePaths: string[], exclude: boolean) => void;
+  onQuickLook: (path: string) => void;
+  onRevealInFinder: (path: string) => void;
   undoStatus: UndoStatus | null;
   onUndoLast: () => void;
   busy: boolean;
@@ -22,6 +25,9 @@ export const OrganizeList: React.FC<OrganizeListProps> = ({
   loading,
   excludedPaths,
   onToggleExclude,
+  onToggleGroupExclude,
+  onQuickLook,
+  onRevealInFinder,
   undoStatus,
   onUndoLast,
   busy,
@@ -72,13 +78,22 @@ export const OrganizeList: React.FC<OrganizeListProps> = ({
         {undoStatus?.canUndo && (
           <button
             type="button"
-            className="d-btn d-btn-ghost sub"
+            className="d-btn d-btn-ghost sub shrink-0"
             disabled={busy}
             onClick={onUndoLast}
+            title={
+              undoStatus.rootPath
+                ? t.undoDetail(folderBaseName(undoStatus.rootPath), undoStatus.movedCount ?? 0)
+                : t.undoLast
+            }
             style={{ color: "var(--ink-1)" }}
           >
             <RotateCcw size={12} strokeWidth={1.75} />
-            <span>{t.undoLast}</span>
+            <span className="truncate max-w-[180px]">
+              {undoStatus.rootPath
+                ? `${t.undoLast} · ${folderBaseName(undoStatus.rootPath)}`
+                : t.undoLast}
+            </span>
           </button>
         )}
       </div>
@@ -121,6 +136,9 @@ export const OrganizeList: React.FC<OrganizeListProps> = ({
             excludedPaths.has(a.sourcePath),
           ).length;
           const activeCount = Math.max(0, grp.fileCount - skippedCount);
+          const allSelected = activeCount === grp.fileCount && grp.fileCount > 0;
+          const someSelected = activeCount > 0 && activeCount < grp.fileCount;
+          const groupPaths = folderActions.map((a) => a.sourcePath);
           const expandedAll = showAllFolders.has(grp.folderName);
           const shownActions = expandedAll
             ? folderActions
@@ -154,6 +172,25 @@ export const OrganizeList: React.FC<OrganizeListProps> = ({
                   }}
                   className="flex items-center gap-2.5 px-2.5 py-2 cursor-pointer hover:bg-[var(--surface)] rounded-[10px]"
                 >
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={allSelected ? true : someSelected ? "mixed" : false}
+                    aria-label={t.orgToggleGroup(grp.folderName)}
+                    title={t.orgToggleGroup(grp.folderName)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleGroupExclude(groupPaths, allSelected);
+                    }}
+                    className={`d-chk shrink-0 ${allSelected || someSelected ? "on" : ""}`}
+                  >
+                    {allSelected ? (
+                      <Check size={11} strokeWidth={2.75} />
+                    ) : someSelected ? (
+                      <Minus size={11} strokeWidth={2.75} />
+                    ) : null}
+                  </button>
+
                   <span
                     className="w-[26px] h-[26px] rounded-[6px] inline-flex items-center justify-center shrink-0"
                     style={{
@@ -221,7 +258,7 @@ export const OrganizeList: React.FC<OrganizeListProps> = ({
                                 onToggleExclude(act.sourcePath);
                               }
                             }}
-                            className="flex items-center gap-2 h-[28px] px-1.5 rounded-[6px] text-[12px] cursor-pointer hover:bg-[var(--surface-hover)] transition-opacity"
+                            className="group flex items-center gap-2 h-[28px] px-1.5 rounded-[6px] text-[12px] cursor-pointer hover:bg-[var(--surface-hover)] transition-opacity"
                             style={{ opacity: skipped ? 0.42 : 1 }}
                           >
                             <span aria-hidden="true" className={`d-chk ${skipped ? "" : "on"}`}>
@@ -245,6 +282,37 @@ export const OrganizeList: React.FC<OrganizeListProps> = ({
                                 </span>
                               )}
                             </div>
+
+                            <span className="inline-flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+                              <button
+                                type="button"
+                                tabIndex={exp ? 0 : -1}
+                                aria-label={`${t.quickLook}: ${act.sourceName}`}
+                                title={t.quickLook}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onQuickLook(act.sourcePath);
+                                }}
+                                className="w-5 h-5 rounded-[5px] inline-flex items-center justify-center border-none bg-transparent hover:bg-[var(--surface-muted)] cursor-pointer"
+                                style={{ color: "var(--ink-2)" }}
+                              >
+                                <Eye size={11.5} strokeWidth={1.85} />
+                              </button>
+                              <button
+                                type="button"
+                                tabIndex={exp ? 0 : -1}
+                                aria-label={`${t.finder}: ${act.sourceName}`}
+                                title={t.finder}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onRevealInFinder(act.sourcePath);
+                                }}
+                                className="w-5 h-5 rounded-[5px] inline-flex items-center justify-center border-none bg-transparent hover:bg-[var(--surface-muted)] cursor-pointer"
+                                style={{ color: "var(--ink-2)" }}
+                              >
+                                <ExternalLink size={11.5} strokeWidth={1.85} />
+                              </button>
+                            </span>
 
                             <span
                               className="text-[11px] tabular shrink-0"

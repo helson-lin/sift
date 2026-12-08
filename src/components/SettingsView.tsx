@@ -9,6 +9,7 @@ import {
   type Messages,
 } from "../i18n";
 import { compactHomePath } from "../utils/format";
+import { WindowControls } from "./WindowControls";
 
 interface SettingsViewProps {
   open: boolean;
@@ -84,9 +85,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {t.settingsTitle}
         </span>
 
-        <button type="button" className="d-btn d-btn-ghost" onClick={onResetRules}>
-          {t.reset}
-        </button>
+        <div className="flex items-center gap-1">
+          <button type="button" className="d-btn d-btn-ghost" onClick={onResetRules}>
+            {t.reset}
+          </button>
+          <WindowControls t={t} />
+        </div>
       </header>
 
       {/* Body */}

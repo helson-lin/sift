@@ -91,6 +91,7 @@
 
   --h-ctrl: 32px;
   --h-sub: 26px;
+  --topbar-pad-left: 86px;
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -223,10 +224,15 @@ textarea {
   font-family: var(--font-mono);
 }
 
-/* Integrated macOS Titlebar Drag Region (traffic lights sit inside 0..76px) */
+/* Non-macOS windows render custom window controls on the right instead of left traffic lights */
+:root.non-darwin {
+  --topbar-pad-left: 12px;
+}
+
+/* Integrated Titlebar Drag Region (macOS traffic lights sit inside 0..76px) */
 .d-topbar {
   height: 48px;
-  padding: 0 12px 0 86px;
+  padding: 0 12px 0 var(--topbar-pad-left);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -234,6 +240,23 @@ textarea {
   border-bottom: 1px solid var(--line-subtle);
   --app-region: drag;
   -webkit-app-region: drag;
+}
+
+.d-win-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line-subtle);
+  flex-shrink: 0;
+}
+
+.d-win-close:hover,
+.d-win-close:active {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: transparent;
 }
 
 .d-topbar button,

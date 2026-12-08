@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { File, Folder, Shield, Trash2 } from "lucide-react";
-import type { CleanupPreview, TaskProgress } from "../mygo";
+import { AlertTriangle, File, Folder, Shield, Trash2, X } from "lucide-react";
+import type { CleanupPreview, ScanProgress, TaskProgress, TrashItemResult } from "../mygo";
 import type { Messages } from "../i18n";
-import { formatBytes } from "../utils/format";
+import { folderBaseName, formatBytes } from "../utils/format";
 
 interface FooterDockProps {
   mode: "clean" | "organize";
@@ -12,11 +12,17 @@ interface FooterDockProps {
   drawerOpen: boolean;
   preview: CleanupPreview | null;
   onToggleDrawer: () => void;
+  onRemoveFromSelection: (path: string) => void;
   onConfirmTrash: () => void;
   activeOrganizeCount: number;
   onApplyOrganize: () => void;
+  scanning: boolean;
+  scanProgress: ScanProgress | null;
+  onCancelScan: () => void;
   taskProgress: TaskProgress | null;
   onCancelTask: () => void;
+  trashFailures: TrashItemResult[];
+  onDismissFailures: () => void;
   t: Messages;
 }
 
@@ -30,11 +36,17 @@ export const FooterDock: React.FC<FooterDockProps> = ({
   drawerOpen,
   preview,
   onToggleDrawer,
+  onRemoveFromSelection,
   onConfirmTrash,
   activeOrganizeCount,
   onApplyOrganize,
+  scanning,
+  scanProgress,
+  onCancelScan,
   taskProgress,
   onCancelTask,
+  trashFailures,
+  onDismissFailures,
   t,
 }) => {
   const [renderLimit, setRenderLimit] = useState<number>(DRAWER_BATCH);
@@ -44,6 +56,51 @@ export const FooterDock: React.FC<FooterDockProps> = ({
       setRenderLimit(DRAWER_BATCH);
     }
   }, [drawerOpen, selectedCount]);
+
+  // Active scan bar (always cancellable right from the footer)
+  if (scanning && !taskProgress) {
+    const label =
+      scanProgress?.stage === "hashing"
+        ? t.hashingStatus
+        : t.scanningStatus(
+            scanProgress?.scannedFiles ?? 0,
+            formatBytes(scanProgress?.totalBytes ?? 0),
+          );
+
+    return (
+      <footer
+        className="h-[56px] px-3 flex items-center justify-between gap-2.5 shrink-0 z-10"
+        style={{
+          borderTop: "1px solid var(--line-subtle)",
+          background: "var(--surface)",
+        }}
+      >
+        <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+          <div
+            className="flex justify-between text-[11.5px] font-medium tabular"
+            style={{ color: "var(--ink-1)" }}
+          >
+            <span className="truncate">{label}</span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label={label}
+            className="h-1 rounded-full overflow-hidden"
+            style={{ background: "var(--surface-muted)" }}
+          >
+            <div
+              className="h-full w-2/3 rounded-full animate-pulse"
+              style={{ background: "var(--accent)" }}
+            />
+          </div>
+        </div>
+        <button type="button" className="d-btn d-btn-secondary" onClick={onCancelScan}>
+          {t.cancel}
+        </button>
+      </footer>
+    );
+  }
+
   // Active async progress bar (non-blocking & cancellable for 1 or 10,000 files)
   if (taskProgress) {
     const pct =
@@ -159,30 +216,93 @@ export const FooterDock: React.FC<FooterDockProps> = ({
                     {item.name}
                   </span>
                 </span>
-                {item.blocked ? (
-                  <span
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0"
-                    style={{
-                      background: "var(--emerald-soft)",
-                      color: "var(--emerald)",
-                    }}
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  {item.blocked ? (
+                    <span
+                      title={item.blockNote || t.blockedTag}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0"
+                      style={{
+                        background: "var(--emerald-soft)",
+                        color: "var(--emerald)",
+                      }}
+                    >
+                      <Shield size={10} strokeWidth={2.2} />
+                      {t.blockedTag}
+                    </span>
+                  ) : (
+                    <span
+                      className="tabular shrink-0"
+                      style={{ color: "var(--ink-2)" }}
+                    >
+                      {formatBytes(item.size)}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    tabIndex={isDrawerVisible ? 0 : -1}
+                    aria-label={`${t.removeFromBatch}: ${item.name}`}
+                    title={t.removeFromBatch}
+                    onClick={() => onRemoveFromSelection(item.path)}
+                    className="w-5 h-5 rounded-[5px] inline-flex items-center justify-center border-none bg-transparent hover:bg-[var(--surface-muted)] cursor-pointer shrink-0"
+                    style={{ color: "var(--ink-3)" }}
                   >
-                    <Shield size={10} strokeWidth={2.2} />
-                    {t.blockedTag}
-                  </span>
-                ) : (
-                  <span
-                    className="tabular shrink-0"
-                    style={{ color: "var(--ink-2)" }}
-                  >
-                    {formatBytes(item.size)}
-                  </span>
-                )}
+                    <X size={11} strokeWidth={2.1} />
+                  </button>
+                </span>
               </div>
             ))}
           </div>
         </div>
       </div>
+
+      {/* Partial Trash Failure Banner (never silently drop per-item Trash failures) */}
+      {trashFailures.length > 0 && !isDrawerVisible && (
+        <div
+          role="alert"
+          className="shrink-0 px-3 py-2 z-20 flex flex-col gap-1.5"
+          style={{
+            background: "var(--amber-soft)",
+            borderTop: "1px solid var(--line-ctrl)",
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold min-w-0 truncate"
+              style={{ color: "var(--amber)" }}
+            >
+              <AlertTriangle size={13} strokeWidth={2} className="shrink-0" />
+              <span className="truncate">{t.trashFailedTitle(trashFailures.length)}</span>
+            </span>
+            <button
+              type="button"
+              className="d-btn d-btn-ghost sub shrink-0"
+              onClick={onDismissFailures}
+            >
+              {t.dismiss}
+            </button>
+          </div>
+          <div className="d-scroll max-h-[84px] flex flex-col gap-1">
+            {trashFailures.slice(0, 8).map((f) => (
+              <div
+                key={f.path}
+                className="flex items-center justify-between gap-2 text-[10.5px] px-2 py-1 rounded-[6px]"
+                style={{
+                  background: "var(--surface)",
+                  color: "var(--ink-2)",
+                  border: "1px solid var(--line-subtle)",
+                }}
+              >
+                <span className="truncate font-medium" title={f.path} style={{ color: "var(--ink-1)" }}>
+                  {folderBaseName(f.path)}
+                </span>
+                <span className="truncate max-w-[60%] text-right" title={f.error}>
+                  {f.error}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Docked 56px Footer */}
       <footer

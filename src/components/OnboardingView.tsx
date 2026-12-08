@@ -1,10 +1,13 @@
 import React from "react";
-import { ChevronRight, Folder, HardDrive, Settings, Shield } from "lucide-react";
+import { ChevronRight, Clock, Folder, HardDrive, Settings, Shield } from "lucide-react";
 import type { QuickFolder } from "../mygo";
 import type { Messages } from "../i18n";
+import { compactHomePath, folderBaseName } from "../utils/format";
+import { WindowControls } from "./WindowControls";
 
 interface OnboardingViewProps {
   quickFolders: QuickFolder[];
+  recentFolders: string[];
   onPickFolder: () => void;
   onSelectFolder: (path: string) => void;
   onScanSystemCaches: () => void;
@@ -14,6 +17,7 @@ interface OnboardingViewProps {
 
 export const OnboardingView: React.FC<OnboardingViewProps> = ({
   quickFolders,
+  recentFolders,
   onPickFolder,
   onSelectFolder,
   onScanSystemCaches,
@@ -22,18 +26,21 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 }) => {
   return (
     <div className="flex flex-col h-full">
-      {/* Quiet Integrated Header (native traffic lights sit at left 0..76px) */}
+      {/* Quiet Integrated Header (native traffic lights sit at left 0..76px on macOS) */}
       <header className="d-topbar">
         <span className="text-[13px] font-semibold tracking-[-0.015em]">Sift</span>
-        <button
-          type="button"
-          className="d-btn d-btn-ghost icon-only"
-          onClick={onOpenSettings}
-          title={t.settingsTitle}
-          aria-label={t.settingsTitle}
-        >
-          <Settings size={15} strokeWidth={1.75} />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className="d-btn d-btn-ghost icon-only"
+            onClick={onOpenSettings}
+            title={t.settingsTitle}
+            aria-label={t.settingsTitle}
+          >
+            <Settings size={15} strokeWidth={1.75} />
+          </button>
+          <WindowControls t={t} />
+        </div>
       </header>
 
       {/* Main Zero-State Body */}
@@ -152,6 +159,42 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             </span>
             <ChevronRight size={14} strokeWidth={1.85} className="shrink-0" style={{ color: "var(--ink-3)" }} />
           </button>
+
+          {recentFolders.length > 0 && (
+            <div className="mt-3">
+              <div
+                className="text-[11px] font-semibold px-1 pb-1"
+                style={{ color: "var(--ink-2)" }}
+              >
+                {t.recentFolders}
+              </div>
+              <div className="flex flex-col gap-1">
+                {recentFolders.slice(0, 3).map((rp) => (
+                  <button
+                    key={rp}
+                    type="button"
+                    title={rp}
+                    onClick={() => onSelectFolder(rp)}
+                    className="w-full h-[30px] px-2.5 rounded-[8px] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+                    style={{
+                      background: "var(--surface)",
+                      border: "1px solid var(--line-ctrl)",
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <Clock size={12} strokeWidth={1.8} className="shrink-0" style={{ color: "var(--ink-3)" }} />
+                      <span className="text-[11.5px] font-medium truncate" style={{ color: "var(--ink-1)" }}>
+                        {folderBaseName(rp)}
+                      </span>
+                    </span>
+                    <span className="font-mono-ui text-[10px] truncate max-w-[52%]" style={{ color: "var(--ink-3)" }}>
+                      {compactHomePath(rp)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
         </div>
 
