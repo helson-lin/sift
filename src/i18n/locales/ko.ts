@@ -209,4 +209,7 @@ export const ko: Messages = {
   winMaximize: "최대화",
   winRestore: "이전 크기로 복원",
   winClose: "닫기",
+  winQuickClean: "C 드라이브 빠른 정리",
+  winQuickCleanSub: "임시 파일, 브라우저·개발 캐시, 설치 파일",
+  explorer: "탐색기",
 };

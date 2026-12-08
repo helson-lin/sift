@@ -3,6 +3,7 @@ import { Check, ChevronRight, ExternalLink, Eye, Folder, Minus, RotateCcw } from
 import type { OrganizeAction, OrganizePlan, UndoStatus } from "../mygo";
 import type { Messages } from "../i18n";
 import { folderBaseName, formatBytes } from "../utils/format";
+import { isWindowsPlatform } from "./WindowControls";
 
 interface OrganizeListProps {
   plan: OrganizePlan | null;
@@ -301,8 +302,8 @@ export const OrganizeList: React.FC<OrganizeListProps> = ({
                               <button
                                 type="button"
                                 tabIndex={exp ? 0 : -1}
-                                aria-label={`${t.finder}: ${act.sourceName}`}
-                                title={t.finder}
+                                aria-label={`${isWindowsPlatform() ? t.explorer : t.finder}: ${act.sourceName}`}
+                                title={isWindowsPlatform() ? t.explorer : t.finder}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   onRevealInFinder(act.sourcePath);

@@ -179,11 +179,15 @@ export interface Messages {
   winMaximize: string;
   winRestore: string;
   winClose: string;
+  // Windows C-drive Quick Clean
+  winQuickClean: string;
+  winQuickCleanSub: string;
+  explorer: string;
 }
 
 export function baseName(p?: string): string {
   if (!p) return "";
-  const clean = p.replace(/\/+$/, "");
-  const idx = clean.lastIndexOf("/");
+  const clean = p.replace(/[/\\]+$/, "");
+  const idx = Math.max(clean.lastIndexOf("/"), clean.lastIndexOf("\\"));
   return idx >= 0 ? clean.slice(idx + 1) : clean;
 }

@@ -41,15 +41,26 @@ export function formatShortDate(iso: string, locale?: string): string {
 
 export function folderBaseName(fullPath: string): string {
   if (!fullPath) return "";
-  const trimmed = fullPath.replace(/\/+$/, "");
-  const idx = trimmed.lastIndexOf("/");
+  if (/^[A-Za-z]:[\\/]*$/.test(fullPath)) {
+    return `${fullPath.slice(0, 2)}\\`;
+  }
+  const trimmed = fullPath.replace(/[/\\]+$/, "");
+  const idx = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   return idx >= 0 ? trimmed.slice(idx + 1) || "/" : trimmed;
 }
 
 export function compactHomePath(fullPath: string): string {
-  const m = fullPath.match(/^\/Users\/[^/]+(\/.*)?$/);
-  if (m) {
-    return `~${m[1] ?? ""}`;
+  const mac = fullPath.match(/^\/Users\/[^/]+(\/.*)?$/);
+  if (mac) {
+    return `~${mac[1] ?? ""}`;
+  }
+  const linux = fullPath.match(/^\/home\/[^/]+(\/.*)?$/);
+  if (linux) {
+    return `~${linux[1] ?? ""}`;
+  }
+  const win = fullPath.match(/^[A-Za-z]:\\Users\\[^\\]+(\\.*)?$/i);
+  if (win) {
+    return `~${win[1] ?? ""}`;
   }
   return fullPath;
 }

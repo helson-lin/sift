@@ -3,7 +3,7 @@ import { ChevronRight, Clock, Folder, HardDrive, Settings, Shield } from "lucide
 import type { QuickFolder } from "../mygo";
 import type { Messages } from "../i18n";
 import { compactHomePath, folderBaseName } from "../utils/format";
-import { WindowControls } from "./WindowControls";
+import { WindowControls, isWindowsPlatform } from "./WindowControls";
 
 interface OnboardingViewProps {
   quickFolders: QuickFolder[];
@@ -24,6 +24,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   onOpenSettings,
   t,
 }) => {
+  const isWindows = isWindowsPlatform();
   return (
     <div className="flex flex-col h-full">
       {/* Quiet Integrated Header (native traffic lights sit at left 0..76px on macOS) */}
@@ -147,13 +148,13 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                   className="block text-[12px] font-semibold leading-tight truncate"
                   style={{ color: "var(--ink-1)" }}
                 >
-                  {t.systemCaches}
+                  {isWindows ? t.winQuickClean : t.systemCaches}
                 </span>
                 <span
                   className="block text-[10.5px] leading-tight mt-0.5 truncate"
                   style={{ color: "var(--ink-3)" }}
                 >
-                  {t.systemCachesSub}
+                  {isWindows ? t.winQuickCleanSub : t.systemCachesSub}
                 </span>
               </span>
             </span>

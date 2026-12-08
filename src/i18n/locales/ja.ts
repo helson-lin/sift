@@ -209,4 +209,7 @@ export const ja: Messages = {
   winMaximize: "最大化",
   winRestore: "元のサイズに戻す",
   winClose: "閉じる",
+  winQuickClean: "C ドライブ クイック整理",
+  winQuickCleanSub: "一時ファイル・ブラウザ/開発キャッシュ・インストーラ",
+  explorer: "エクスプローラー",
 };

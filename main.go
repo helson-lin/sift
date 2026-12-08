@@ -41,8 +41,12 @@ type Sift struct {
 func newSiftService() *Sift {
 	dataDir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil || dataDir == "" {
-		home, _ := os.UserHomeDir()
-		dataDir = filepath.Join(home, "Library", "Application Support", "Sift")
+		if cfgDir, cerr := os.UserConfigDir(); cerr == nil && cfgDir != "" {
+			dataDir = filepath.Join(cfgDir, "Sift")
+		} else {
+			home, _ := os.UserHomeDir()
+			dataDir = filepath.Join(home, "Library", "Application Support", "Sift")
+		}
 	}
 	return &Sift{
 		store:     config.NewStore(dataDir),

@@ -20,6 +20,7 @@ import {
 import { Sift, type DuplicateGroup, type FileEntry, type JunkCandidate } from "../mygo";
 import type { Locale, Messages } from "../i18n";
 import { folderBaseName, formatBytes, formatShortDate } from "../utils/format";
+import { isWindowsPlatform } from "./WindowControls";
 
 export type CleanFilter = "all" | "safe" | "large" | "dup";
 export type CleanSort = "size" | "oldest";
@@ -133,7 +134,7 @@ function getImportanceBadge(item: UnifiedRowItem, t: Messages): {
 
 function formatContextPath(item: UnifiedRowItem, t: Messages): string {
   if (item.category === "duplicate" && item.relatedKeepPath) {
-    const parts = item.relatedKeepPath.split("/").filter(Boolean);
+    const parts = item.relatedKeepPath.split(/[/\\]/).filter(Boolean);
     const shortKeep =
       parts.length >= 2
         ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}`
@@ -144,8 +145,8 @@ function formatContextPath(item: UnifiedRowItem, t: Messages): string {
     const pctStr = item.sharePct >= 10 ? `${Math.round(item.sharePct)}%` : `${item.sharePct.toFixed(1)}%`;
     return t.largeFileShare(pctStr);
   }
-  if (item.relPath.includes("/")) {
-    const parts = item.relPath.split("/").filter(Boolean);
+  if (item.relPath.includes("/") || item.relPath.includes("\\")) {
+    const parts = item.relPath.split(/[/\\]/).filter(Boolean);
     if (parts.length >= 3) {
       return `${parts[parts.length - 3]}/${parts[parts.length - 2]}`;
     }
@@ -471,7 +472,7 @@ const FileRow: React.FC<FileRowProps> = memo(({
                   onClick={onRevealInFinder}
                 >
                   <ExternalLink size={12} strokeWidth={1.75} />
-                  <span>{t.finder}</span>
+                  <span>{isWindowsPlatform() ? t.explorer : t.finder}</span>
                 </button>
                 <button
                   type="button"

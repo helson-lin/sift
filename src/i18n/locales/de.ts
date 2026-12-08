@@ -208,4 +208,7 @@ export const de: Messages = {
   winMaximize: "Maximieren",
   winRestore: "Wiederherstellen",
   winClose: "Schließen",
+  winQuickClean: "C: Schnellreinigung",
+  winQuickCleanSub: "Temp-Dateien, Browser- & Dev-Caches, Installer",
+  explorer: "Explorer",
 };

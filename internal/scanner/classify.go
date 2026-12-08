@@ -146,6 +146,7 @@ var extToGroup = map[string]string{
 	// Installers
 	".dmg": "installers", ".pkg": "installers", ".mpkg": "installers",
 	".iso": "installers", ".xip": "installers", ".ipa": "installers", ".apk": "installers",
+	".msi": "installers", ".msix": "installers", ".appx": "installers",
 	// Code & Data
 	".go": "code", ".ts": "code", ".tsx": "code", ".js": "code", ".jsx": "code",
 	".py": "code", ".rs": "code", ".java": "code", ".kt": "code", ".swift": "code",

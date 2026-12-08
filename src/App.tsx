@@ -28,7 +28,7 @@ import { OnboardingView } from "./components/OnboardingView";
 import { OrganizeList } from "./components/OrganizeList";
 import { SettingsView } from "./components/SettingsView";
 import { TimeWheel } from "./components/TimeWheel";
-import { WindowControls, usesCustomWindowControls } from "./components/WindowControls";
+import { WindowControls, isWindowsPlatform, usesCustomWindowControls } from "./components/WindowControls";
 import { folderBaseName, formatBytes } from "./utils/format";
 
 type AppMode = "clean" | "organize";
@@ -96,8 +96,10 @@ export const App: React.FC = () => {
   const rulesDirtyRef = useRef<boolean>(false);
 
   const isSystemCaches = selectedPath === SYSTEM_CACHES_PATH;
+  const isWindows = isWindowsPlatform();
   const locale = resolveLocale(config.language);
   const t = MESSAGES[locale];
+  const quickCleanLabel = isWindows ? t.winQuickClean : t.systemCaches;
   const isDark =
     config.theme === "dark" || (config.theme === "system" && systemDark);
 
@@ -872,7 +874,7 @@ export const App: React.FC = () => {
                   e.stopPropagation();
                   setFolderMenuOpen((v) => !v);
                 }}
-                title={isSystemCaches ? t.systemCaches : selectedPath}
+                title={isSystemCaches ? quickCleanLabel : selectedPath}
               >
                 {isSystemCaches ? (
                   <HardDrive size={13} strokeWidth={1.85} style={{ color: "var(--emerald)" }} />
@@ -881,7 +883,7 @@ export const App: React.FC = () => {
                 )}
                 <span className="truncate">
                   {isSystemCaches
-                    ? t.systemCaches
+                    ? quickCleanLabel
                     : (() => {
                         const matched = quickFolders.find((qf) => qf.path === selectedPath);
                         return matched
@@ -961,7 +963,7 @@ export const App: React.FC = () => {
                   style={{ color: "var(--ink-1)" }}
                 >
                   <HardDrive size={13} strokeWidth={1.85} style={{ color: "var(--emerald)" }} />
-                  <span className="truncate">{t.systemCaches}</span>
+                  <span className="truncate">{quickCleanLabel}</span>
                 </button>
                 {customRecentFolders.length > 0 && (
                   <>

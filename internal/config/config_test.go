@@ -156,4 +156,10 @@ func TestProtectionMatcherSegmentBoundaries(t *testing.T) {
 	if ok, note := matcher.Check(siblingWithSamePrefix); ok {
 		t.Fatalf("sibling with shared string prefix must NOT be protected, got note=%q", note)
 	}
+	if ok, _ := matcher.Check(`C:\`); !ok {
+		t.Fatalf(`expected Windows drive root C:\ to be protected`)
+	}
+	if ok, _ := matcher.Check(`d:\`); !ok {
+		t.Fatalf(`expected lowercase Windows drive root d:\ to be protected`)
+	}
 }

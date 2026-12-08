@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -225,20 +226,40 @@ var (
 
 func initSystemProtected() {
 	sysOnce.Do(func() {
-		base := []string{
-			"/System",
-			"/Library",
-			"/Applications",
-			"/usr",
-			"/bin",
-			"/sbin",
-			"/etc",
-			"/private/etc",
-			"/var/db",
-			"/var/root",
-			"/private/var/db",
-			"/private/var/root",
-			"/Volumes",
+		var base []string
+		if runtime.GOOS == "windows" {
+			sysDrive := os.Getenv("SystemDrive")
+			if sysDrive == "" {
+				sysDrive = "C:"
+			}
+			sysRoot := sysDrive + `\`
+			base = []string{
+				filepath.Join(sysRoot, "Windows"),
+				filepath.Join(sysRoot, "Program Files"),
+				filepath.Join(sysRoot, "Program Files (x86)"),
+				filepath.Join(sysRoot, "ProgramData"),
+				filepath.Join(sysRoot, "Recovery"),
+				filepath.Join(sysRoot, "System Volume Information"),
+				filepath.Join(sysRoot, "$Recycle.Bin"),
+				filepath.Join(sysRoot, "Boot"),
+				filepath.Join(sysRoot, "EFI"),
+			}
+		} else {
+			base = []string{
+				"/System",
+				"/Library",
+				"/Applications",
+				"/usr",
+				"/bin",
+				"/sbin",
+				"/etc",
+				"/private/etc",
+				"/var/db",
+				"/var/root",
+				"/private/var/db",
+				"/private/var/root",
+				"/Volumes",
+			}
 		}
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
 			cachedHome = filepath.Clean(home)
@@ -247,8 +268,18 @@ func initSystemProtected() {
 				filepath.Join(cachedHome, ".gnupg"),
 				filepath.Join(cachedHome, ".aws"),
 				filepath.Join(cachedHome, ".kube"),
-				filepath.Join(cachedHome, "Library", "Keychains"),
 			)
+			if runtime.GOOS == "windows" {
+				base = append(base,
+					filepath.Join(cachedHome, "AppData", "Local", "Microsoft", "Credentials"),
+					filepath.Join(cachedHome, "AppData", "Roaming", "Microsoft", "Credentials"),
+					filepath.Join(cachedHome, "AppData", "Roaming", "Microsoft", "Protect"),
+					filepath.Join(cachedHome, "AppData", "Roaming", "Microsoft", "Crypto"),
+					filepath.Join(cachedHome, "AppData", "Local", "Microsoft", "Vault"),
+				)
+			} else {
+				base = append(base, filepath.Join(cachedHome, "Library", "Keychains"))
+			}
 		}
 		cachedSysBase = base
 	})
@@ -267,57 +298,73 @@ type prefixRule struct {
 	prefix string
 }
 
-// ProtectionMatcher is a precompiled zero-allocation path protection checker for hot scan loops.
+// ProtectionMatcher is a precompiled path protection checker for hot scan loops.
 type ProtectionMatcher struct {
-	home      string
-	sysRules  []prefixRule
-	userRules []prefixRule
+	caseInsensitive bool
+	home            string
+	sysRules        []prefixRule
+	userRules       []prefixRule
 }
 
 // NewProtectionMatcher precompiles system and user whitelist rules once per scan.
 func NewProtectionMatcher(whitelist []string) *ProtectionMatcher {
 	initSystemProtected()
+	ci := runtime.GOOS == "windows"
 	m := &ProtectionMatcher{
-		home:      cachedHome,
-		sysRules:  make([]prefixRule, 0, len(cachedSysBase)),
-		userRules: make([]prefixRule, 0, len(whitelist)),
+		caseInsensitive: ci,
+		home:            normalizeMatchPath(cachedHome, ci),
+		sysRules:        make([]prefixRule, 0, len(cachedSysBase)),
+		userRules:       make([]prefixRule, 0, len(whitelist)),
 	}
 	for _, b := range cachedSysBase {
-		m.sysRules = append(m.sysRules, makePrefixRule(b))
+		m.sysRules = append(m.sysRules, makePrefixRule(b, ci))
 	}
 	for _, wl := range whitelist {
 		if wl == "" {
 			continue
 		}
-		m.userRules = append(m.userRules, makePrefixRule(filepath.Clean(wl)))
+		m.userRules = append(m.userRules, makePrefixRule(filepath.Clean(wl), ci))
 	}
 	return m
 }
 
-func makePrefixRule(base string) prefixRule {
+func normalizeMatchPath(p string, caseInsensitive bool) string {
+	if caseInsensitive {
+		return strings.ToLower(p)
+	}
+	return p
+}
+
+func makePrefixRule(base string, caseInsensitive bool) prefixRule {
+	norm := normalizeMatchPath(base, caseInsensitive)
 	sep := string(filepath.Separator)
-	p := base
+	p := norm
 	if !strings.HasSuffix(p, sep) {
 		p += sep
 	}
-	return prefixRule{exact: base, prefix: p}
+	return prefixRule{exact: norm, prefix: p}
 }
 
-// Check tests whether an already-clean absolute path is protected (zero allocations).
+func isWindowsDriveRoot(p string) bool {
+	return len(p) == 3 && ((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')) && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
+}
+
+// Check tests whether an already-clean absolute path is protected.
 func (m *ProtectionMatcher) Check(clean string) (bool, string) {
-	if clean == "/" || clean == "." {
+	if clean == "/" || clean == "." || isWindowsDriveRoot(clean) {
 		return true, "System root directory is protected"
 	}
-	if m.home != "" && clean == m.home {
+	target := normalizeMatchPath(clean, m.caseInsensitive)
+	if m.home != "" && target == m.home {
 		return true, "User home directory is protected"
 	}
 	for _, r := range m.sysRules {
-		if clean == r.exact || strings.HasPrefix(clean, r.prefix) {
+		if target == r.exact || strings.HasPrefix(target, r.prefix) {
 			return true, "Protected system or credentials path"
 		}
 	}
 	for _, r := range m.userRules {
-		if clean == r.exact || strings.HasPrefix(clean, r.prefix) {
+		if target == r.exact || strings.HasPrefix(target, r.prefix) {
 			return true, "Protected by user whitelist"
 		}
 	}

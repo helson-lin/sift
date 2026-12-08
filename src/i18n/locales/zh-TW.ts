@@ -209,4 +209,7 @@ export const zhTW: Messages = {
   winMaximize: "最大化",
   winRestore: "還原",
   winClose: "關閉",
+  winQuickClean: "C 槽快速清理",
+  winQuickCleanSub: "暫存檔、瀏覽器與開發快取、舊安裝程式",
+  explorer: "檔案總管",
 };

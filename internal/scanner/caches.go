@@ -51,20 +51,18 @@ type cacheTargetSpec struct {
 	minBytes int64
 }
 
-// ScanSystemCaches safely inspects user-level macOS app caches, logs, and developer build/package caches.
-// It is strictly read-only, respects user whitelist protection, and skips Apple system-critical caches.
+// ScanSystemCaches safely inspects curated user-level system/app caches, logs, and developer caches.
+// On Windows, this runs C-drive Quick Clean mode (Temp, browser caches, GPU/shader caches, dev caches, old installers).
+// It is strictly read-only, respects user whitelist protection, and excludes system-critical locations.
 func ScanSystemCaches(ctx context.Context, cfg model.AppConfig, onProgress ProgressFn) (model.ScanReport, error) {
-	start := time.Now()
-	now := time.Now()
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return model.ScanReport{
 			RootPath:  SystemCachesVirtualPath,
-			ScannedAt: now.Format(time.RFC3339),
+			ScannedAt: time.Now().Format(time.RFC3339),
 		}, err
 	}
 
-	matcher := config.NewProtectionMatcher(cfg.Whitelist)
 	var specs []cacheTargetSpec
 	seenPaths := make(map[string]bool)
 
@@ -78,6 +76,31 @@ func ScanSystemCaches(ctx context.Context, cfg model.AppConfig, onProgress Progr
 		specs = append(specs, sp)
 	}
 
+	switch runtime.GOOS {
+	case "windows":
+		localAppData := os.Getenv("LOCALAPPDATA")
+		if localAppData == "" {
+			localAppData = filepath.Join(home, "AppData", "Local")
+		}
+		roamingAppData := os.Getenv("APPDATA")
+		if roamingAppData == "" {
+			roamingAppData = filepath.Join(home, "AppData", "Roaming")
+		}
+		tempDir := os.Getenv("TEMP")
+		if tempDir == "" {
+			tempDir = filepath.Join(localAppData, "Temp")
+		}
+		collectWindowsCacheSpecs(home, localAppData, roamingAppData, tempDir, cfg, addSpec)
+	case "darwin":
+		collectDarwinCacheSpecs(home, addSpec)
+	default:
+		collectLinuxCacheSpecs(home, addSpec)
+	}
+
+	return scanCacheSpecs(ctx, specs, cfg, onProgress)
+}
+
+func collectDarwinCacheSpecs(home string, addSpec func(cacheTargetSpec)) {
 	// 1. Developer & package manager caches (highest ROI on macOS)
 	devSingles := []struct {
 		rel      string
@@ -201,6 +224,218 @@ func ScanSystemCaches(ctx context.Context, cfg model.AppConfig, onProgress Progr
 			})
 		}
 	}
+}
+
+func isWindowsInstallerName(lowerName string) bool {
+	ext := filepath.Ext(lowerName)
+	switch ext {
+	case ".msi", ".msix", ".appx", ".iso":
+		return true
+	case ".exe":
+		return strings.Contains(lowerName, "setup") ||
+			strings.Contains(lowerName, "installer") ||
+			strings.Contains(lowerName, "install")
+	default:
+		return false
+	}
+}
+
+// collectWindowsCacheSpecs gathers high-ROI, safe, non-admin C-drive quick-clean targets.
+func collectWindowsCacheSpecs(home, localAppData, roamingAppData, tempDir string, cfg model.AppConfig, addSpec func(cacheTargetSpec)) {
+	addIfDir := func(p, label, relPath, category, safety string, minBytes int64) {
+		if info, err := os.Lstat(p); err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+			addSpec(cacheTargetSpec{
+				path:     p,
+				name:     label,
+				relPath:  relPath,
+				category: category,
+				safety:   safety,
+				minBytes: minBytes,
+			})
+		}
+	}
+
+	// 1. User Temp directory (%LOCALAPPDATA%\Temp) — top-level entries individually selectable
+	if tempDir != "" {
+		if entries, err := readDirUnsorted(tempDir); err == nil {
+			for _, de := range entries {
+				name := de.Name()
+				if strings.HasPrefix(name, ".") {
+					continue
+				}
+				p := filepath.Join(tempDir, name)
+				addSpec(cacheTargetSpec{
+					path:     p,
+					name:     name,
+					relPath:  `%TEMP%\` + name,
+					category: "app_cache",
+					safety:   "safe",
+					minBytes: 512 << 10,
+				})
+			}
+		}
+	}
+
+	// 2. Crash dumps, GPU/DirectX shader caches, Windows Error Reporting & INetCache
+	addIfDir(filepath.Join(localAppData, "CrashDumps"), "Crash Dumps", `%LOCALAPPDATA%\CrashDumps`, "app_log", "safe", 1<<20)
+	addIfDir(filepath.Join(localAppData, "D3DSCache"), "DirectX Shader Cache", `%LOCALAPPDATA%\D3DSCache`, "app_cache", "safe", 1<<20)
+	addIfDir(filepath.Join(localAppData, "NVIDIA", "DXCache"), "NVIDIA DXCache", `%LOCALAPPDATA%\NVIDIA\DXCache`, "app_cache", "safe", 2<<20)
+	addIfDir(filepath.Join(localAppData, "NVIDIA", "GLCache"), "NVIDIA GLCache", `%LOCALAPPDATA%\NVIDIA\GLCache`, "app_cache", "safe", 2<<20)
+	addIfDir(filepath.Join(localAppData, "AMD", "DxCache"), "AMD DxCache", `%LOCALAPPDATA%\AMD\DxCache`, "app_cache", "safe", 2<<20)
+	addIfDir(filepath.Join(localAppData, "Microsoft", "Windows", "WER"), "Windows Error Reporting", `%LOCALAPPDATA%\Microsoft\Windows\WER`, "app_log", "safe", 1<<20)
+	addIfDir(filepath.Join(localAppData, "Microsoft", "Windows", "INetCache"), "Windows INetCache", `%LOCALAPPDATA%\Microsoft\Windows\INetCache`, "app_cache", "safe", 2<<20)
+
+	// 3. Browser cache-only subdirectories (never touches cookies, profiles, or bookmarks)
+	browserBases := []struct {
+		label string
+		rel   []string
+	}{
+		{"Chrome", []string{"Google", "Chrome", "User Data", "Default"}},
+		{"Edge", []string{"Microsoft", "Edge", "User Data", "Default"}},
+		{"Brave", []string{"BraveSoftware", "Brave-Browser", "User Data", "Default"}},
+	}
+	for _, b := range browserBases {
+		baseDir := filepath.Join(append([]string{localAppData}, b.rel...)...)
+		for _, sub := range []string{"Cache", "Code Cache", "GPUCache"} {
+			addIfDir(
+				filepath.Join(baseDir, sub),
+				b.label+" "+sub,
+				`%LOCALAPPDATA%\`+strings.Join(append(append([]string{}, b.rel...), sub), `\`),
+				"app_cache",
+				"safe",
+				2<<20,
+			)
+		}
+	}
+	// Firefox profile cache2 folders
+	ffProfiles := filepath.Join(localAppData, "Mozilla", "Firefox", "Profiles")
+	if entries, err := readDirUnsorted(ffProfiles); err == nil {
+		for _, de := range entries {
+			if !de.IsDir() {
+				continue
+			}
+			addIfDir(
+				filepath.Join(ffProfiles, de.Name(), "cache2"),
+				"Firefox Cache ("+de.Name()+")",
+				`%LOCALAPPDATA%\Mozilla\Firefox\Profiles\`+de.Name()+`\cache2`,
+				"app_cache",
+				"safe",
+				2<<20,
+			)
+		}
+	}
+
+	// 4. Developer & package manager caches on C:
+	addIfDir(filepath.Join(localAppData, "npm-cache"), "npm Cache", `%LOCALAPPDATA%\npm-cache`, "dev_cache", "safe", 1<<20)
+	addIfDir(filepath.Join(roamingAppData, "npm-cache"), "npm Cache (Roaming)", `%APPDATA%\npm-cache`, "dev_cache", "safe", 1<<20)
+	addIfDir(filepath.Join(localAppData, "pnpm", "store"), "pnpm Store", `%LOCALAPPDATA%\pnpm\store`, "dev_cache", "safe", 2<<20)
+	addIfDir(filepath.Join(localAppData, "Yarn", "Cache"), "Yarn Cache", `%LOCALAPPDATA%\Yarn\Cache`, "dev_cache", "safe", 1<<20)
+	addIfDir(filepath.Join(localAppData, "pip", "Cache"), "pip Cache", `%LOCALAPPDATA%\pip\Cache`, "dev_cache", "safe", 1<<20)
+	addIfDir(filepath.Join(localAppData, "uv", "cache"), "uv Python Cache", `%LOCALAPPDATA%\uv\cache`, "dev_cache", "safe", 1<<20)
+	addIfDir(filepath.Join(localAppData, "NuGet", "v3-cache"), "NuGet Cache", `%LOCALAPPDATA%\NuGet\v3-cache`, "dev_cache", "safe", 1<<20)
+	addIfDir(filepath.Join(home, ".bun", "install", "cache"), "Bun Package Cache", `~\.bun\install\cache`, "dev_cache", "safe", 1<<20)
+	addIfDir(filepath.Join(home, ".cargo", "registry", "cache"), "Cargo Registry Cache", `~\.cargo\registry\cache`, "dev_cache", "safe", 1<<20)
+	addIfDir(filepath.Join(home, "go", "pkg", "mod", "cache"), "Go Module Cache", `~\go\pkg\mod\cache`, "dev_cache", "safe", 2<<20)
+	addIfDir(filepath.Join(home, ".gradle", "caches"), "Gradle Cache", `~\.gradle\caches`, "dev_cache", "safe", 2<<20)
+	addIfDir(filepath.Join(home, ".nuget", "packages"), "NuGet Packages", `~\.nuget\packages`, "dev_cache", "review", 10<<20)
+	addIfDir(filepath.Join(home, ".m2", "repository"), "Maven Repository", `~\.m2\repository`, "dev_cache", "review", 5<<20)
+	addIfDir(filepath.Join(home, ".cache", "huggingface"), "HuggingFace Cache", `~\.cache\huggingface`, "dev_cache", "review", 10<<20)
+
+	// 5. Electron / desktop app caches & logs under %APPDATA% (skip Microsoft credentials/system dirs)
+	if entries, err := readDirUnsorted(roamingAppData); err == nil {
+		for _, de := range entries {
+			name := de.Name()
+			if !de.IsDir() || strings.HasPrefix(name, ".") || strings.EqualFold(name, "Microsoft") {
+				continue
+			}
+			appDir := filepath.Join(roamingAppData, name)
+			for _, sub := range []struct {
+				dir string
+				cat string
+			}{
+				{"Cache", "app_cache"},
+				{"Code Cache", "app_cache"},
+				{"GPUCache", "app_cache"},
+				{"CachedData", "app_cache"},
+				{"logs", "app_log"},
+			} {
+				addIfDir(
+					filepath.Join(appDir, sub.dir),
+					name+" "+sub.dir,
+					`%APPDATA%\`+name+`\`+sub.dir,
+					sub.cat,
+					"safe",
+					2<<20,
+				)
+			}
+		}
+	}
+
+	// 6. Aged Windows installers in Downloads
+	installerAgeDays := cfg.Rules.InstallerAgeDays
+	if installerAgeDays <= 0 {
+		installerAgeDays = 14
+	}
+	downloadsDir := filepath.Join(home, "Downloads")
+	if entries, err := readDirUnsorted(downloadsDir); err == nil {
+		now := time.Now()
+		for _, de := range entries {
+			if de.IsDir() {
+				continue
+			}
+			name := de.Name()
+			lower := strings.ToLower(name)
+			if !isWindowsInstallerName(lower) {
+				continue
+			}
+			p := filepath.Join(downloadsDir, name)
+			fi, err := os.Lstat(p)
+			if err != nil || fi.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+			if daysSince(now, fi.ModTime()) < installerAgeDays {
+				continue
+			}
+			safety := "safe"
+			if strings.HasSuffix(lower, ".iso") || strings.HasSuffix(lower, ".exe") {
+				safety = "review"
+			}
+			addSpec(cacheTargetSpec{
+				path:     p,
+				name:     name,
+				relPath:  `~\Downloads\` + name,
+				category: "installer",
+				safety:   safety,
+				minBytes: 2 << 20,
+			})
+		}
+	}
+}
+
+func collectLinuxCacheSpecs(home string, addSpec func(cacheTargetSpec)) {
+	cacheRoot := filepath.Join(home, ".cache")
+	if entries, err := readDirUnsorted(cacheRoot); err == nil {
+		for _, de := range entries {
+			name := de.Name()
+			if strings.HasPrefix(name, ".") {
+				continue
+			}
+			addSpec(cacheTargetSpec{
+				path:     filepath.Join(cacheRoot, name),
+				name:     name,
+				relPath:  "~/.cache/" + name,
+				category: "app_cache",
+				safety:   "safe",
+				minBytes: 2 << 20,
+			})
+		}
+	}
+}
+
+func scanCacheSpecs(ctx context.Context, specs []cacheTargetSpec, cfg model.AppConfig, onProgress ProgressFn) (model.ScanReport, error) {
+	start := time.Now()
+	now := time.Now()
+	matcher := config.NewProtectionMatcher(cfg.Whitelist)
 
 	// Concurrently measure sizes & timestamps of all candidate cache targets
 	workers := runtime.NumCPU()

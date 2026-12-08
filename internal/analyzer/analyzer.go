@@ -14,6 +14,7 @@ import (
 var (
 	installerExts = map[string]bool{
 		".dmg": true, ".pkg": true, ".mpkg": true, ".iso": true, ".xip": true,
+		".msi": true, ".msix": true, ".appx": true,
 	}
 	archiveExts = map[string]bool{
 		".zip": true, ".tar": true, ".gz": true, ".tgz": true, ".rar": true, ".7z": true, ".bz2": true, ".xz": true,
@@ -59,7 +60,7 @@ func BuildReport(scanRes *scanner.Result, cfg model.AppConfig) model.ScanReport 
 		}
 	}
 
-	lowerRoot := strings.ToLower(scanRes.RootPath)
+	lowerRoot := strings.ToLower(filepath.ToSlash(scanRes.RootPath))
 	isInboxDir := strings.Contains(lowerRoot, "/downloads") || strings.Contains(lowerRoot, "/desktop")
 
 	// 1. Evaluate regular entries (files, bundles, build dirs)
@@ -91,10 +92,10 @@ func BuildReport(scanRes *scanner.Result, cfg model.AppConfig) model.ScanReport 
 
 		lowerName := strings.ToLower(e.Name)
 
-		// B. macOS clutter & temporary files
-		if e.Name == ".DS_Store" || strings.HasPrefix(e.Name, "._") {
+		// B. macOS / Windows clutter & temporary files
+		if e.Name == ".DS_Store" || strings.HasPrefix(e.Name, "._") || lowerName == "thumbs.db" {
 			upsert(newCandidate(e, "temp_log", "系统临时垃圾", "safe", 98, []string{
-				"macOS 自动生成的目录元数据/AppleDouble 缓存文件，可安全清理",
+				"系统自动生成的目录元数据/缩略图缓存文件，可安全清理",
 			}))
 			continue
 		}

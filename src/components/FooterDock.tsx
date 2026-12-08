@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AlertTriangle, File, Folder, Shield, Trash2, X } from "lucide-react";
 import type { CleanupPreview, ScanProgress, TaskProgress, TrashItemResult } from "../mygo";
 import type { Messages } from "../i18n";
-import { folderBaseName, formatBytes } from "../utils/format";
+import { compactHomePath, folderBaseName, formatBytes } from "../utils/format";
 
 interface FooterDockProps {
   mode: "clean" | "organize";
@@ -57,44 +57,28 @@ export const FooterDock: React.FC<FooterDockProps> = ({
     }
   }, [drawerOpen, selectedCount]);
 
-  // Active scan bar (always cancellable right from the footer)
+  // Active scan footer: shows current path quietly without duplicating top summary/progress bar
   if (scanning && !taskProgress) {
-    const label =
-      scanProgress?.stage === "hashing"
-        ? t.hashingStatus
-        : t.scanningStatus(
-            scanProgress?.scannedFiles ?? 0,
-            formatBytes(scanProgress?.totalBytes ?? 0),
-          );
+    const currentPath = scanProgress?.currentPath
+      ? compactHomePath(scanProgress.currentPath)
+      : "";
 
     return (
       <footer
-        className="h-[56px] px-3 flex items-center justify-between gap-2.5 shrink-0 z-10"
+        className="h-[56px] px-3 min-[600px]:px-4 flex items-center justify-between gap-2.5 shrink-0 z-10"
         style={{
           borderTop: "1px solid var(--line-subtle)",
           background: "var(--surface)",
         }}
       >
-        <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-          <div
-            className="flex justify-between text-[11.5px] font-medium tabular"
-            style={{ color: "var(--ink-1)" }}
-          >
-            <span className="truncate">{label}</span>
-          </div>
-          <div
-            role="progressbar"
-            aria-label={label}
-            className="h-1 rounded-full overflow-hidden"
-            style={{ background: "var(--surface-muted)" }}
-          >
-            <div
-              className="h-full w-2/3 rounded-full animate-pulse"
-              style={{ background: "var(--accent)" }}
-            />
-          </div>
-        </div>
-        <button type="button" className="d-btn d-btn-secondary" onClick={onCancelScan}>
+        <span
+          className="font-mono-ui text-[11px] truncate flex-1 min-w-0"
+          title={scanProgress?.currentPath ?? ""}
+          style={{ color: "var(--ink-3)" }}
+        >
+          {currentPath}
+        </span>
+        <button type="button" className="d-btn d-btn-secondary shrink-0" onClick={onCancelScan}>
           {t.cancel}
         </button>
       </footer>

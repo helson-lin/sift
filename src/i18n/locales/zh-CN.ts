@@ -209,4 +209,7 @@ export const zhCN: Messages = {
   winMaximize: "最大化",
   winRestore: "还原",
   winClose: "关闭",
+  winQuickClean: "C 盘快速清理",
+  winQuickCleanSub: "临时文件、浏览器与开发缓存、旧安装包",
+  explorer: "资源管理器",
 };
