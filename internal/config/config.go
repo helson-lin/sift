@@ -1,0 +1,294 @@
+package config
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"sift/internal/model"
+)
+
+// DefaultConfig returns sensible macOS defaults for junk analysis & protection.
+func DefaultConfig() model.AppConfig {
+	return model.AppConfig{
+		Language:  "system",
+		Theme:     "system",
+		Whitelist: []string{},
+		Rules: model.RuleConfig{
+			InstallerAgeDays:      14,
+			StaleFileDays:         90,
+			BuildArtifactIdleDays: 30,
+			OldScreenshotDays:     30,
+			LargeFileMB:           100,
+			DuplicateMinKB:        64,
+			IncludeHidden:         false,
+		},
+	}
+}
+
+// Store persists AppConfig safely to disk.
+type Store struct {
+	mu   sync.RWMutex
+	path string
+	cfg  model.AppConfig
+}
+
+// NewStore creates a config store in dir (e.g. macOS Application Support/Sift).
+func NewStore(dir string) *Store {
+	s := &Store{
+		path: filepath.Join(dir, "config.json"),
+		cfg:  DefaultConfig(),
+	}
+	_ = s.load()
+	return s
+}
+
+func (s *Store) load() error {
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		return err
+	}
+	var loaded model.AppConfig
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		return err
+	}
+	s.cfg = normalizeConfig(loaded)
+	return nil
+}
+
+func normalizeLanguage(raw string) string {
+	tag := strings.TrimSpace(strings.ReplaceAll(raw, "_", "-"))
+	lower := strings.ToLower(tag)
+	switch lower {
+	case "", "system", "auto":
+		return "system"
+	case "en":
+		return "en"
+	case "zh", "zh-cn", "zh-hans":
+		return "zh-CN"
+	case "zh-tw", "zh-hk", "zh-mo", "zh-hant":
+		return "zh-TW"
+	case "ja", "ja-jp":
+		return "ja"
+	case "ko", "ko-kr":
+		return "ko"
+	case "de", "de-de", "de-at", "de-ch":
+		return "de"
+	case "fr", "fr-fr", "fr-ca":
+		return "fr"
+	case "es", "es-es", "es-mx":
+		return "es"
+	default:
+		// Preserve valid BCP-47 tags so future locales don't get wiped out.
+		if len(tag) >= 2 && len(tag) <= 16 && !strings.ContainsAny(tag, " \t\n/\\") {
+			return tag
+		}
+		return "system"
+	}
+}
+
+func normalizeConfig(cfg model.AppConfig) model.AppConfig {
+	def := DefaultConfig()
+	cfg.Language = normalizeLanguage(cfg.Language)
+	if cfg.Theme != "system" && cfg.Theme != "light" && cfg.Theme != "dark" {
+		cfg.Theme = def.Theme
+	}
+	if cfg.Rules.InstallerAgeDays <= 0 {
+		cfg.Rules.InstallerAgeDays = def.Rules.InstallerAgeDays
+	}
+	if cfg.Rules.StaleFileDays <= 0 {
+		cfg.Rules.StaleFileDays = def.Rules.StaleFileDays
+	}
+	if cfg.Rules.BuildArtifactIdleDays <= 0 {
+		cfg.Rules.BuildArtifactIdleDays = def.Rules.BuildArtifactIdleDays
+	}
+	if cfg.Rules.OldScreenshotDays <= 0 {
+		cfg.Rules.OldScreenshotDays = def.Rules.OldScreenshotDays
+	}
+	if cfg.Rules.LargeFileMB <= 0 {
+		cfg.Rules.LargeFileMB = def.Rules.LargeFileMB
+	}
+	if cfg.Rules.DuplicateMinKB <= 0 {
+		cfg.Rules.DuplicateMinKB = def.Rules.DuplicateMinKB
+	}
+
+	seen := make(map[string]struct{}, len(cfg.Whitelist))
+	cleaned := make([]string, 0, len(cfg.Whitelist))
+	for _, p := range cfg.Whitelist {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		cp := filepath.Clean(p)
+		if _, ok := seen[cp]; !ok {
+			seen[cp] = struct{}{}
+			cleaned = append(cleaned, cp)
+		}
+	}
+	cfg.Whitelist = cleaned
+	return cfg
+}
+
+// Get returns a copy of the current configuration.
+func (s *Store) Get() model.AppConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := s.cfg
+	out.Whitelist = append([]string{}, s.cfg.Whitelist...)
+	return out
+}
+
+// Save normalizes and persists the configuration.
+func (s *Store) Save(cfg model.AppConfig) (model.AppConfig, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg = normalizeConfig(cfg)
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+		return s.cfg, err
+	}
+	data, err := json.MarshalIndent(s.cfg, "", "  ")
+	if err != nil {
+		return s.cfg, err
+	}
+	if err := os.WriteFile(s.path, data, 0o644); err != nil {
+		return s.cfg, err
+	}
+	out := s.cfg
+	out.Whitelist = append([]string{}, s.cfg.Whitelist...)
+	return out, nil
+}
+
+// AddWhitelist adds a path to the whitelist and persists it.
+func (s *Store) AddWhitelist(target string) (model.AppConfig, error) {
+	cfg := s.Get()
+	cfg.Whitelist = append(cfg.Whitelist, target)
+	return s.Save(cfg)
+}
+
+// RemoveWhitelist removes a path from the whitelist and persists it.
+func (s *Store) RemoveWhitelist(target string) (model.AppConfig, error) {
+	cfg := s.Get()
+	cleanTarget := filepath.Clean(target)
+	filtered := make([]string, 0, len(cfg.Whitelist))
+	for _, p := range cfg.Whitelist {
+		if filepath.Clean(p) != cleanTarget {
+			filtered = append(filtered, p)
+		}
+	}
+	cfg.Whitelist = filtered
+	return s.Save(cfg)
+}
+
+var (
+	sysOnce       sync.Once
+	cachedHome    string
+	cachedSysBase []string
+)
+
+func initSystemProtected() {
+	sysOnce.Do(func() {
+		base := []string{
+			"/System",
+			"/Library",
+			"/Applications",
+			"/usr",
+			"/bin",
+			"/sbin",
+			"/etc",
+			"/private/etc",
+			"/var/db",
+			"/var/root",
+			"/private/var/db",
+			"/private/var/root",
+			"/Volumes",
+		}
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			cachedHome = filepath.Clean(home)
+			base = append(base,
+				filepath.Join(cachedHome, ".ssh"),
+				filepath.Join(cachedHome, ".gnupg"),
+				filepath.Join(cachedHome, ".aws"),
+				filepath.Join(cachedHome, ".kube"),
+				filepath.Join(cachedHome, "Library", "Keychains"),
+			)
+		}
+		cachedSysBase = base
+	})
+}
+
+// SystemProtectedPrefixes are always guarded against accidental cleanup.
+func SystemProtectedPrefixes() []string {
+	initSystemProtected()
+	out := make([]string, len(cachedSysBase))
+	copy(out, cachedSysBase)
+	return out
+}
+
+type prefixRule struct {
+	exact  string
+	prefix string
+}
+
+// ProtectionMatcher is a precompiled zero-allocation path protection checker for hot scan loops.
+type ProtectionMatcher struct {
+	home      string
+	sysRules  []prefixRule
+	userRules []prefixRule
+}
+
+// NewProtectionMatcher precompiles system and user whitelist rules once per scan.
+func NewProtectionMatcher(whitelist []string) *ProtectionMatcher {
+	initSystemProtected()
+	m := &ProtectionMatcher{
+		home:      cachedHome,
+		sysRules:  make([]prefixRule, 0, len(cachedSysBase)),
+		userRules: make([]prefixRule, 0, len(whitelist)),
+	}
+	for _, b := range cachedSysBase {
+		m.sysRules = append(m.sysRules, makePrefixRule(b))
+	}
+	for _, wl := range whitelist {
+		if wl == "" {
+			continue
+		}
+		m.userRules = append(m.userRules, makePrefixRule(filepath.Clean(wl)))
+	}
+	return m
+}
+
+func makePrefixRule(base string) prefixRule {
+	sep := string(filepath.Separator)
+	p := base
+	if !strings.HasSuffix(p, sep) {
+		p += sep
+	}
+	return prefixRule{exact: base, prefix: p}
+}
+
+// Check tests whether an already-clean absolute path is protected (zero allocations).
+func (m *ProtectionMatcher) Check(clean string) (bool, string) {
+	if clean == "/" || clean == "." {
+		return true, "System root directory is protected"
+	}
+	if m.home != "" && clean == m.home {
+		return true, "User home directory is protected"
+	}
+	for _, r := range m.sysRules {
+		if clean == r.exact || strings.HasPrefix(clean, r.prefix) {
+			return true, "Protected system or credentials path"
+		}
+	}
+	for _, r := range m.userRules {
+		if clean == r.exact || strings.HasPrefix(clean, r.prefix) {
+			return true, "Protected by user whitelist"
+		}
+	}
+	return false, ""
+}
+
+// IsPathProtected checks both macOS system guardrails and user whitelist.
+func IsPathProtected(target string, whitelist []string) (bool, string) {
+	return NewProtectionMatcher(whitelist).Check(filepath.Clean(target))
+}

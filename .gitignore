@@ -1,0 +1,22 @@
+# Node.js / Bun
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# Build output
+dist/
+build/
+out/
+builds/
+.mygo/
+
+# IDE/Editor
+.vscode/
+.idea/
+.project
+*.sublime-*
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db

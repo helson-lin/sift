@@ -1,0 +1,870 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+
+  /* 1. Surfaces & Elevation */
+  --win-bg: #f8f8fa;
+  --surface: #ffffff;
+  --surface-muted: #f0f1f4;
+  --surface-hover: #f4f5f7;
+  --surface-active: #e8eaee;
+
+  /* 2. Typography & Ink (WCAG 2.1 AA >= 4.5:1 across all light surfaces) */
+  --ink-1: #111318;
+  --ink-2: #5b6270;
+  --ink-3: #666e7d;
+
+  /* 3. Hairlines & Focus */
+  --line-subtle: rgba(17, 19, 24, 0.065);
+  --line-ctrl: rgba(17, 19, 24, 0.11);
+  --line-ctrl-hover: rgba(17, 19, 24, 0.18);
+  --focus-ring: rgba(17, 19, 24, 0.52);
+  --focus-ring-soft: rgba(17, 19, 24, 0.10);
+
+  /* 4. Primary & Semantic Accents */
+  --accent: #1b1f27;
+  --accent-soft: rgba(27, 31, 39, 0.08);
+  --accent-fg: #ffffff;
+
+  --emerald: #0b754d;
+  --emerald-soft: rgba(11, 117, 77, 0.095);
+  --amber: #9a5708;
+  --amber-soft: rgba(154, 87, 8, 0.095);
+  --danger: #c62828;
+  --danger-soft: rgba(198, 40, 40, 0.095);
+
+  /* 5. Component Chrome (Toast, Switch, Scrollbar) */
+  --toast-bg: #181a20;
+  --toast-fg: #ffffff;
+  --toast-border: rgba(255, 255, 255, 0.10);
+  --toast-shadow: 0 6px 20px -6px rgba(0, 0, 0, 0.28);
+
+  --switch-knob: #ffffff;
+  --switch-knob-on: #ffffff;
+  --switch-knob-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  --scrollbar-thumb: rgba(102, 110, 125, 0.24);
+
+  /* 6. Shadows & Overlays */
+  --shadow-btn: 0 1px 1.5px rgba(17, 19, 24, 0.045);
+  --shadow-thumb: 0 1px 2px rgba(17, 19, 24, 0.075);
+  --shadow-popover: 0 12px 32px -8px rgba(17, 19, 24, 0.16), 0 0 0 0.5px rgba(17, 19, 24, 0.08);
+  --shadow-drawer: 0 -10px 26px -10px rgba(17, 19, 24, 0.13);
+  --shadow-sheet: -12px 0 32px -12px rgba(17, 19, 24, 0.16);
+  --scrim: rgba(17, 19, 24, 0.14);
+
+  /* 7. Dormancy Heatmap Palette (read by TimeWheel canvas & legend) */
+  --heat-axis: #666e7d;
+  --heat-divider: rgba(17, 19, 24, 0.09);
+  --heat-hover-ring: #111318;
+  --heat-swatch-rim: rgba(17, 19, 24, 0.10);
+
+  --heat-empty: #eff1f5;
+  --heat-empty-rim: rgba(17, 19, 24, 0.055);
+  --heat-empty-muted: #f5f6f8;
+  --heat-empty-muted-rim: rgba(17, 19, 24, 0.032);
+
+  --heat-l1: #cdeee0;
+  --heat-l2: #7fd4b2;
+  --heat-l3: #26a574;
+  --heat-l4: #0c6e49;
+  --heat-l1-rim: rgba(14, 138, 91, 0.14);
+  --heat-l2-rim: rgba(14, 138, 91, 0.18);
+  --heat-l3-rim: rgba(12, 110, 73, 0.22);
+  --heat-l4-rim: rgba(8, 76, 50, 0.28);
+
+  --heat-muted-1: #e4e7ec;
+  --heat-muted-2: #d2d7e0;
+  --heat-muted-3: #bcc3cf;
+  --heat-muted-4: #a1aab8;
+  --heat-muted-rim: rgba(17, 19, 24, 0.05);
+
+  --heat-stem: #1b1f27;
+  --heat-stem-active: #0b754d;
+  --heat-stem-halo: rgba(255, 255, 255, 0.88);
+  --heat-stem-shadow: rgba(17, 19, 24, 0.18);
+
+  /* 8. Radii, Sizing, Typography & Motion */
+  --r-panel: 10px;
+  --r-ctrl: 8px;
+  --r-sub: 6px;
+
+  --h-ctrl: 32px;
+  --h-sub: 26px;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root.dark {
+  color-scheme: dark;
+
+  /* 1. Surfaces & Elevation (Neutral macOS Carbon anchored at #1e1e1f, synced with main.go) */
+  --win-bg: #1e1e1f;
+  --surface: #262628;
+  --surface-muted: #181819;
+  --surface-hover: #2f2f32;
+  --surface-active: #37373b;
+
+  /* 2. Typography & Ink (WCAG 2.1 AA >= 4.5:1 across all dark surfaces) */
+  --ink-1: #f2f2f3;
+  --ink-2: #b0b0b5;
+  --ink-3: #8e8e94;
+
+  /* 3. Hairlines & Focus */
+  --line-subtle: rgba(255, 255, 255, 0.075);
+  --line-ctrl: rgba(255, 255, 255, 0.12);
+  --line-ctrl-hover: rgba(255, 255, 255, 0.20);
+  --focus-ring: rgba(255, 255, 255, 0.44);
+  --focus-ring-soft: rgba(255, 255, 255, 0.11);
+
+  /* 4. Primary & Semantic Accents */
+  --accent: #f2f2f3;
+  --accent-soft: rgba(242, 242, 243, 0.12);
+  --accent-fg: #181819;
+
+  --emerald: #34d399;
+  --emerald-soft: rgba(52, 211, 153, 0.14);
+  --amber: #f5a623;
+  --amber-soft: rgba(245, 166, 35, 0.14);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.15);
+
+  /* 5. Component Chrome (Toast, Switch, Scrollbar) */
+  --toast-bg: #323236;
+  --toast-fg: #f2f2f3;
+  --toast-border: rgba(255, 255, 255, 0.14);
+  --toast-shadow: 0 6px 20px -6px rgba(0, 0, 0, 0.40);
+
+  --switch-knob: #f2f2f3;
+  --switch-knob-on: #181819;
+  --switch-knob-shadow: 0 1px 2px rgba(0, 0, 0, 0.30);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+
+  /* 6. Shadows & Overlays */
+  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.20);
+  --shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.26);
+  --shadow-popover: 0 14px 34px -8px rgba(0, 0, 0, 0.48), 0 0 0 0.5px rgba(255, 255, 255, 0.11);
+  --shadow-drawer: 0 -10px 26px -8px rgba(0, 0, 0, 0.42);
+  --shadow-sheet: -12px 0 32px -12px rgba(0, 0, 0, 0.42);
+  --scrim: rgba(0, 0, 0, 0.30);
+
+  /* 7. Dormancy Heatmap Palette */
+  --heat-axis: #94949a;
+  --heat-divider: rgba(255, 255, 255, 0.09);
+  --heat-hover-ring: #f2f2f3;
+  --heat-swatch-rim: rgba(255, 255, 255, 0.12);
+
+  --heat-empty: #303033;
+  --heat-empty-rim: rgba(255, 255, 255, 0.065);
+  --heat-empty-muted: #2a2a2d;
+  --heat-empty-muted-rim: rgba(255, 255, 255, 0.032);
+
+  --heat-l1: #1c4537;
+  --heat-l2: #1b6e51;
+  --heat-l3: #24a073;
+  --heat-l4: #34d399;
+  --heat-l1-rim: rgba(52, 211, 153, 0.16);
+  --heat-l2-rim: rgba(52, 211, 153, 0.22);
+  --heat-l3-rim: rgba(52, 211, 153, 0.26);
+  --heat-l4-rim: rgba(167, 243, 208, 0.32);
+
+  --heat-muted-1: #39393d;
+  --heat-muted-2: #47474c;
+  --heat-muted-3: #58585e;
+  --heat-muted-4: #6d6d75;
+  --heat-muted-rim: rgba(255, 255, 255, 0.045);
+
+  --heat-stem: #f2f2f3;
+  --heat-stem-active: #34d399;
+  --heat-stem-halo: rgba(38, 38, 40, 0.85);
+  --heat-stem-shadow: rgba(0, 0, 0, 0.38);
+}
+
+@supports (corner-shape: superellipse(1.25)) {
+  :where(.d-panel, .d-btn, .d-seg-track, .d-seg-btn, .d-drawer, .d-popover, .d-row-shell, .d-chk, .d-group-card, .d-stepper) {
+    corner-shape: superellipse(1.25);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--win-bg);
+  color: var(--ink-1);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-ui {
+  font-family: var(--font-mono);
+}
+
+/* Integrated macOS Titlebar Drag Region (traffic lights sit inside 0..76px) */
+.d-topbar {
+  height: 48px;
+  padding: 0 12px 0 86px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--line-subtle);
+  --app-region: drag;
+  -webkit-app-region: drag;
+}
+
+.d-topbar button,
+.d-topbar input,
+.d-topbar [data-no-drag] {
+  --app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
+.d-row-shell {
+  contain: layout style;
+}
+
+.d-search-box {
+  background: var(--surface);
+  border: 1px solid var(--line-ctrl);
+  transition: width 150ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.d-search-box:focus-within {
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 2px var(--focus-ring-soft);
+}
+
+/* Responsive Workspace Split:
+   - 400px..599px: compact single-column
+   - 600px..899px: wide single-column (heatmap smoothly expands 26w -> 52w edge-to-edge, footer right-aligned)
+   - >= 900px: two-column split (fluid 372..400px sidebar + >=528px list -> zero sawtooth thrashing) */
+.d-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.d-sidebar {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.d-sidebar::-webkit-scrollbar {
+  width: 4px;
+}
+.d-sidebar::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 99px;
+}
+.d-sidebar:hover::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+}
+
+.d-heat-stage {
+  height: 106px;
+}
+
+@media (min-width: 720px) and (max-width: 899px) {
+  .d-heat-stage {
+    height: clamp(106px, 14.5vw, 126px);
+  }
+}
+
+.d-wide-only {
+  display: none;
+}
+
+.d-footer-wide-only {
+  display: none;
+}
+
+@media (min-width: 600px) {
+  .d-footer-wide-only {
+    display: flex;
+  }
+}
+
+@media (min-width: 900px) {
+  .d-workspace {
+    flex-direction: row;
+  }
+
+  .d-sidebar {
+    width: clamp(372px, 34vw, 400px);
+    height: 100%;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    border-bottom: none;
+    border-right: 1px solid var(--line-subtle);
+  }
+
+  .d-wide-only {
+    display: flex;
+  }
+
+  .d-narrow-only {
+    display: none !important;
+  }
+}
+
+/* Container-aware List Pane (adapts toolbar & row columns to actual list width) */
+.d-list-pane {
+  container-type: inline-size;
+  container-name: list-pane;
+}
+
+.d-list-wide-only {
+  display: none;
+}
+
+.d-list-wide-inline {
+  display: none;
+}
+
+.d-row-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.group:hover .d-row-actions,
+.group:focus-within .d-row-actions {
+  display: flex;
+}
+
+.group:hover .d-row-size,
+.group:focus-within .d-row-size {
+  display: none;
+}
+
+@container list-pane (min-width: 520px) {
+  .d-list-wide-only {
+    display: flex;
+  }
+
+  .d-list-wide-inline {
+    display: inline-flex;
+  }
+
+  .d-list-narrow-only {
+    display: none !important;
+  }
+
+  .d-row-actions {
+    display: flex;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+  }
+
+  .group:hover .d-row-actions,
+  .group:focus-within .d-row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .group:hover .d-row-size,
+  .group:focus-within .d-row-size {
+    display: inline-block;
+  }
+
+  .d-row-size {
+    min-width: 60px;
+    text-align: right;
+  }
+}
+
+/* Unified 2-Height Buttons: 32px (r=8px) & 26px (r=6px) */
+.d-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: var(--h-ctrl);
+  padding: 0 11px;
+  border-radius: var(--r-ctrl);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: -0.008em;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: transform 100ms ease-out, background 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.d-btn.icon-only {
+  width: var(--h-ctrl);
+  padding: 0;
+}
+
+.d-btn.sub {
+  height: var(--h-sub);
+  padding: 0 9px;
+  border-radius: var(--r-sub);
+  font-size: 11.5px;
+}
+
+.d-btn.sub.icon-only {
+  width: var(--h-sub);
+  padding: 0;
+}
+
+.d-btn:active {
+  transform: scale(0.98);
+}
+
+/* Unified WCAG 2.1 AA Keyboard Focus Ring across all interactive controls */
+button:focus-visible,
+[role="button"]:focus-visible,
+[role="checkbox"]:focus-visible,
+[role="switch"]:focus-visible,
+[role="tab"]:focus-visible,
+[role="menuitem"]:focus-visible,
+[role="slider"]:focus-visible {
+  outline: 1.5px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.d-btn:focus-visible {
+  outline: 1.5px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.d-btn:disabled {
+  opacity: 0.36;
+  pointer-events: none;
+}
+
+.d-btn-secondary {
+  color: var(--ink-1);
+  background: var(--surface);
+  border: 1px solid var(--line-ctrl);
+  box-shadow: var(--shadow-btn);
+}
+
+.d-btn-secondary:hover {
+  background: var(--surface-hover);
+  border-color: var(--line-ctrl-hover);
+}
+
+.d-btn-secondary:active {
+  background: var(--surface-active);
+  box-shadow: none;
+}
+
+.d-btn-primary {
+  color: var(--accent-fg);
+  font-weight: 600;
+  background: var(--accent);
+  border: 1px solid var(--line-ctrl);
+  box-shadow: var(--shadow-btn);
+}
+
+.d-btn-primary:hover {
+  opacity: 0.92;
+}
+
+.d-btn-primary:active {
+  opacity: 0.85;
+}
+
+.d-btn-ghost {
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+.d-btn-ghost:hover {
+  color: var(--ink-1);
+  background: var(--surface-muted);
+  border-color: var(--line-subtle);
+}
+
+.d-btn-ghost:active {
+  background: var(--surface-active);
+}
+
+/* Segmented Controls (32px outer, 26px inner thumb) */
+.d-seg-track {
+  height: var(--h-ctrl);
+  padding: 2px;
+  border-radius: var(--r-ctrl);
+  background: var(--surface-muted);
+  border: 1px solid var(--line-subtle);
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  align-items: center;
+}
+
+.d-seg-track.three {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.d-seg-btn {
+  height: var(--h-sub);
+  padding: 0 10px;
+  border-radius: var(--r-sub);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 140ms var(--spring);
+}
+
+.d-seg-btn:hover {
+  color: var(--ink-1);
+}
+
+.d-seg-btn.active {
+  color: var(--ink-1);
+  font-weight: 600;
+  background: var(--surface);
+  border-color: var(--line-ctrl);
+  box-shadow: var(--shadow-thumb);
+}
+
+/* Panels & Surfaces */
+.d-panel {
+  background: var(--surface);
+  border: 1px solid var(--line-ctrl);
+  border-radius: var(--r-panel);
+  padding: 8px 10px;
+}
+
+.d-group-card {
+  background: var(--surface);
+  border: 1px solid var(--line-ctrl);
+  border-radius: var(--r-panel);
+  overflow: hidden;
+}
+
+.d-chk {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  border: 1px solid var(--line-ctrl-hover);
+  background: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--accent-fg);
+  cursor: pointer;
+  transition: all 110ms ease;
+}
+
+.d-chk.on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* Subtle Hover-Only Scrollbars (Zero Right-Edge Bleed & Zero Layout Shift) */
+.d-scroll {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.d-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.d-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 99px;
+}
+.d-scroll:hover::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+}
+
+.d-no-scrollbar {
+  scrollbar-width: none;
+}
+.d-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Smooth Zero-Jitter Accordion Collapse */
+.d-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 170ms var(--spring),
+    opacity 130ms ease,
+    visibility 0s linear 170ms;
+}
+.d-collapse.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 170ms var(--spring),
+    opacity 150ms ease,
+    visibility 0s linear 0s;
+}
+.d-collapse > .d-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Native GPU-Composited Bottom Review Sheet (Zero Repaint, Zero Height Jump) */
+.d-drawer-scrim {
+  position: absolute;
+  inset: 48px 0 56px 0;
+  z-index: 15;
+  background: var(--scrim);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 200ms ease, visibility 0s linear 200ms;
+}
+.d-drawer-scrim.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 220ms ease, visibility 0s linear 0s;
+}
+
+.d-drawer-stage {
+  position: absolute;
+  inset: 48px 0 56px 0;
+  z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.d-drawer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 12px 12px 0 0;
+  padding: 10px 12px 8px;
+  background: var(--surface);
+  border-top: 1px solid var(--line-ctrl);
+  box-shadow: var(--shadow-drawer);
+  will-change: transform;
+  transform: translate3d(0, 100%, 0);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 190ms cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 190ms;
+}
+.d-drawer.open {
+  transform: translate3d(0, 0, 0);
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 260ms var(--spring), visibility 0s linear 0s;
+}
+
+@media (min-width: 600px) {
+  .d-drawer {
+    left: auto;
+    right: 12px;
+    width: min(460px, calc(100% - 24px));
+    border-left: 1px solid var(--line-ctrl);
+    border-right: 1px solid var(--line-ctrl);
+  }
+}
+
+/* Push-Slide Screen Layers */
+.d-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--win-bg);
+  transition: transform 280ms var(--spring), opacity 200ms ease;
+}
+
+.d-screen-main.pushed {
+  transform: translateX(-26%);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.d-screen-settings {
+  transform: translateX(100%);
+  z-index: 25;
+  box-shadow: none;
+  visibility: hidden;
+  transition: transform 280ms var(--spring), visibility 0s linear 280ms;
+}
+
+.d-screen-settings.open {
+  transform: translateX(0);
+  box-shadow: var(--shadow-sheet);
+  visibility: visible;
+  transition: transform 280ms var(--spring), visibility 0s linear 0s;
+}
+
+/* Toggle Switch */
+.d-switch {
+  width: 34px;
+  height: 20px;
+  border-radius: 99px;
+  background: var(--surface-active);
+  border: 1px solid var(--line-ctrl);
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.d-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--switch-knob);
+  box-shadow: var(--switch-knob-shadow);
+  transition: transform 180ms var(--spring);
+}
+
+.d-switch.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.d-switch.on::after {
+  transform: translateX(14px);
+  background: var(--switch-knob-on);
+}
+
+/* Native-feeling macOS Select Control (scalable for arbitrary locales) */
+.d-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: var(--h-ctrl);
+}
+
+.d-select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 100%;
+  width: 100%;
+  padding: 0 28px 0 10px;
+  border-radius: var(--r-ctrl);
+  border: 1px solid var(--line-ctrl);
+  background: var(--surface);
+  color: var(--ink-1);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.008em;
+  box-shadow: var(--shadow-btn);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.d-select:hover {
+  background: var(--surface-hover);
+  border-color: var(--line-ctrl-hover);
+}
+
+.d-select:focus-visible {
+  outline: none;
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 2.5px var(--focus-ring-soft);
+}
+
+/* Compact 26px Stepper */
+.d-stepper {
+  display: inline-flex;
+  align-items: center;
+  height: var(--h-sub);
+  border-radius: var(--r-sub);
+  border: 1px solid var(--line-ctrl);
+  background: var(--win-bg);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.d-step-btn {
+  width: 24px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.d-step-btn:hover {
+  background: var(--surface-active);
+  color: var(--ink-1);
+}
+
+.d-step-btn:focus-visible {
+  outline: 1.5px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.d-step-val {
+  min-width: 48px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-1);
+  padding: 0 4px;
+  border-left: 1px solid var(--line-subtle);
+  border-right: 1px solid var(--line-subtle);
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .d-screen,
+  .d-btn,
+  .d-seg-btn,
+  .d-collapse,
+  .d-drawer,
+  .d-drawer-scrim,
+  .d-search-box {
+    transition: opacity 150ms ease !important;
+  }
+}

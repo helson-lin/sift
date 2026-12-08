@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bgC" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#242936"/>
+      <stop offset="55%" stop-color="#171a22"/>
+      <stop offset="100%" stop-color="#0f1117"/>
+    </linearGradient>
+    <radialGradient id="dialWell" cx="512" cy="512" r="252" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#222835"/>
+      <stop offset="76%" stop-color="#151820"/>
+      <stop offset="100%" stop-color="#101218"/>
+    </radialGradient>
+    <linearGradient id="arcGrad" x1="512" y1="280" x2="348" y2="676" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="62%" stop-color="#d2d9e6"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="rimC" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.21"/>
+      <stop offset="32%" stop-color="#ffffff" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.35"/>
+    </linearGradient>
+    <radialGradient id="thumbAura" cx="347.95" cy="676.05" r="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="clipC">
+      <path d="M 380.16 100.00 L 643.84 100.00 C 771.56 100.00 835.01 100.00 879.50 144.50 C 924.00 188.99 924.00 252.44 924.00 380.16 L 924.00 643.84 C 924.00 771.56 924.00 835.01 879.50 879.50 C 835.01 924.00 771.56 924.00 643.84 924.00 L 380.16 924.00 C 252.44 924.00 188.99 924.00 144.50 879.50 C 100.00 835.01 100.00 771.56 100.00 643.84 L 100.00 380.16 C 100.00 252.44 100.00 188.99 144.50 144.50 C 188.99 100.00 252.44 100.00 380.16 100.00 Z"/>
+    </clipPath>
+  </defs>
+
+  <path d="M 380.16 100.00 L 643.84 100.00 C 771.56 100.00 835.01 100.00 879.50 144.50 C 924.00 188.99 924.00 252.44 924.00 380.16 L 924.00 643.84 C 924.00 771.56 924.00 835.01 879.50 879.50 C 835.01 924.00 771.56 924.00 643.84 924.00 L 380.16 924.00 C 252.44 924.00 188.99 924.00 144.50 879.50 C 100.00 835.01 100.00 771.56 100.00 643.84 L 100.00 380.16 C 100.00 252.44 100.00 188.99 144.50 144.50 C 188.99 100.00 252.44 100.00 380.16 100.00 Z" fill="url(#bgC)"/>
+  <path d="M 380.96 102.50 L 643.04 102.50 C 769.99 102.50 833.05 102.50 877.27 146.73 C 921.50 190.95 921.50 254.01 921.50 380.96 L 921.50 643.04 C 921.50 769.99 921.50 833.05 877.27 877.27 C 833.05 921.50 769.99 921.50 643.04 921.50 L 380.96 921.50 C 254.01 921.50 190.95 921.50 146.73 877.27 C 102.50 833.05 102.50 769.99 102.50 643.04 L 102.50 380.96 C 102.50 254.01 102.50 190.95 146.73 146.73 C 190.95 102.50 254.01 102.50 380.96 102.50 Z" fill="none" stroke="url(#rimC)" stroke-width="3"/>
+
+  <g>
+    <line x1="512.0" y1="204.0" x2="512.0" y2="232.0" stroke="#eef2f9" stroke-opacity="0.95" stroke-width="7.5" stroke-linecap="round"/>
+    <line x1="591.7" y1="214.5" x2="587.8" y2="229.0" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="666.0" y1="245.3" x2="658.5" y2="258.3" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="729.8" y1="294.2" x2="719.2" y2="304.8" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="778.7" y1="358.0" x2="765.7" y2="365.5" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="809.5" y1="432.3" x2="795.0" y2="436.2" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="820.0" y1="512.0" x2="792.0" y2="512.0" stroke="#eef2f9" stroke-opacity="0.95" stroke-width="7.5" stroke-linecap="round"/>
+    <line x1="809.5" y1="591.7" x2="795.0" y2="587.8" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="778.7" y1="666.0" x2="765.7" y2="658.5" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="729.8" y1="729.8" x2="719.2" y2="719.2" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="666.0" y1="778.7" x2="658.5" y2="765.7" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="591.7" y1="809.5" x2="587.8" y2="795.0" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="512.0" y1="820.0" x2="512.0" y2="792.0" stroke="#eef2f9" stroke-opacity="0.95" stroke-width="7.5" stroke-linecap="round"/>
+    <line x1="432.3" y1="809.5" x2="436.2" y2="795.0" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="358.0" y1="778.7" x2="365.5" y2="765.7" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="294.2" y1="729.8" x2="304.8" y2="719.2" stroke="#8e98ab" stroke-opacity="0.55" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="245.3" y1="666.0" x2="258.3" y2="658.5" stroke="#4b5365" stroke-opacity="0.45" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="214.5" y1="591.7" x2="229.0" y2="587.8" stroke="#4b5365" stroke-opacity="0.45" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="204.0" y1="512.0" x2="232.0" y2="512.0" stroke="#4b5365" stroke-opacity="0.45" stroke-width="7.5" stroke-linecap="round"/>
+    <line x1="214.5" y1="432.3" x2="229.0" y2="436.2" stroke="#4b5365" stroke-opacity="0.45" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="245.3" y1="358.0" x2="258.3" y2="365.5" stroke="#4b5365" stroke-opacity="0.45" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="294.2" y1="294.2" x2="304.8" y2="304.8" stroke="#4b5365" stroke-opacity="0.45" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="358.0" y1="245.3" x2="365.5" y2="258.3" stroke="#4b5365" stroke-opacity="0.45" stroke-width="4.8" stroke-linecap="round"/>
+    <line x1="432.3" y1="214.5" x2="436.2" y2="229.0" stroke="#4b5365" stroke-opacity="0.45" stroke-width="4.8" stroke-linecap="round"/>
+  </g>
+
+  <circle cx="512" cy="512" r="232" fill="url(#dialWell)" stroke="#2b3140" stroke-width="28"/>
+
+  <path d="M 512.00 280.00 A 232 232 0 1 1 347.95 676.05"
+        fill="none" stroke="url(#arcGrad)" stroke-width="28" stroke-linecap="round"/>
+
+  <g>
+    <rect x="414" y="446" width="196" height="26" rx="13" fill="#f4f6fa"/>
+    <rect x="446" y="499" width="132" height="26" rx="13" fill="#b7c0d1"/>
+    <rect x="478" y="552" width="68" height="26" rx="13" fill="#34d399"/>
+  </g>
+
+  <g clip-path="url(#clipC)">
+    <circle cx="347.95" cy="676.05" r="66" fill="url(#thumbAura)"/>
+  </g>
+  <circle cx="347.95" cy="676.05" r="24" fill="#34d399"/>
+  <circle cx="347.95" cy="676.05" r="9.5" fill="#ffffff"/>
+</svg>

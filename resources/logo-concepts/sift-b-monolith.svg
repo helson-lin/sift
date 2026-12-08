@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bgB" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="60%" stop-color="#f7f8fb"/>
+      <stop offset="100%" stop-color="#ebedf3"/>
+    </linearGradient>
+    <linearGradient id="rimB" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#111318" stop-opacity="0.14"/>
+    </linearGradient>
+    <linearGradient id="sTop" x1="300" y1="260" x2="720" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#222731"/>
+      <stop offset="100%" stop-color="#111318"/>
+    </linearGradient>
+    <linearGradient id="sBot" x1="300" y1="480" x2="720" y2="770" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2e3440"/>
+      <stop offset="100%" stop-color="#161920"/>
+    </linearGradient>
+    <linearGradient id="sAccent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#18a871"/>
+      <stop offset="100%" stop-color="#0b7a4f"/>
+    </linearGradient>
+    <filter id="dropB" filterUnits="userSpaceOnUse" x="100" y="100" width="824" height="824">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#111318" flood-opacity="0.11"/>
+    </filter>
+  </defs>
+
+  <path d="M 380.16 100.00 L 643.84 100.00 C 771.56 100.00 835.01 100.00 879.50 144.50 C 924.00 188.99 924.00 252.44 924.00 380.16 L 924.00 643.84 C 924.00 771.56 924.00 835.01 879.50 879.50 C 835.01 924.00 771.56 924.00 643.84 924.00 L 380.16 924.00 C 252.44 924.00 188.99 924.00 144.50 879.50 C 100.00 835.01 100.00 771.56 100.00 643.84 L 100.00 380.16 C 100.00 252.44 100.00 188.99 144.50 144.50 C 188.99 100.00 252.44 100.00 380.16 100.00 Z" fill="url(#bgB)"/>
+  <path d="M 380.96 102.50 L 643.04 102.50 C 769.99 102.50 833.05 102.50 877.27 146.73 C 921.50 190.95 921.50 254.01 921.50 380.96 L 921.50 643.04 C 921.50 769.99 921.50 833.05 877.27 877.27 C 833.05 921.50 769.99 921.50 643.04 921.50 L 380.96 921.50 C 254.01 921.50 190.95 921.50 146.73 877.27 C 102.50 833.05 102.50 769.99 102.50 643.04 L 102.50 380.96 C 102.50 254.01 102.50 190.95 146.73 146.73 C 190.95 102.50 254.01 102.50 380.96 102.50 Z" fill="none" stroke="url(#rimB)" stroke-width="3.5"/>
+
+  <!--
+    Architectural Split-S Monogram (100% point-symmetric around 512, 512):
+    Upper and lower hooks share exact 86px stroke thickness and middle bar y=469..555,
+    sliced cleanly by a crisp 36px parallel diagonal channel — zero overlap.
+  -->
+  <g filter="url(#dropB)">
+    <!-- Upper half of S -->
+    <path d="M 692 276
+             L 426 276
+             C 344 276 286 334 286 415.5
+             C 286 497 344 555 426 555
+             L 476 555
+             L 512 469
+             L 426 469
+             C 394 469 372 447 372 415.5
+             C 372 384 394 362 426 362
+             L 692 362
+             C 716 362 735 343 735 319
+             C 735 295 716 276 692 276 Z"
+          fill="url(#sTop)"/>
+
+    <!-- Lower half of S (exact 180-deg point reflection across 512, 512) -->
+    <path d="M 332 748
+             L 598 748
+             C 680 748 738 690 738 608.5
+             C 738 527 680 469 598 469
+             L 548 469
+             L 512 555
+             L 598 555
+             C 630 555 652 577 652 608.5
+             C 652 640 630 662 598 662
+             L 332 662
+             C 308 662 289 681 289 705
+             C 289 729 308 748 332 748 Z"
+          fill="url(#sBot)"/>
+
+    <!-- Emerald precision dot resting quietly in the lower-left bay -->
+    <circle cx="332" cy="590" r="24" fill="url(#sAccent)"/>
+  </g>
+</svg>
