@@ -176,6 +176,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -188,5 +189,5 @@ jobs:
             gh release create "$TAG" release-assets/* \
               --title "Sift ${TAG}" \
               --generate-notes \
-              "${FLAGS[@]}"
+              ${FLAGS[@]+"${FLAGS[@]}"}
           fi
