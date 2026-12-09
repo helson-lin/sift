@@ -128,3 +128,12 @@ func TestWindowsVolumeMetadataProtection(t *testing.T) {
 		}
 	}
 }
+
+func TestRootPathsProtected(t *testing.T) {
+	m := NewProtectionMatcher(nil)
+	for _, rootPath := range []string{"", "/", `\`, ".", `C:\`, `C:/`, `D:\`} {
+		if ok, _ := m.Check(rootPath); !ok {
+			t.Fatalf("expected root path %q to be protected", rootPath)
+		}
+	}
+}

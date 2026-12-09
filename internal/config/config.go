@@ -495,7 +495,7 @@ func isWindowsVolumeMetadataPath(clean string) bool {
 
 // Check tests whether an already-clean absolute path is protected.
 func (m *ProtectionMatcher) Check(clean string) (bool, string) {
-	if clean == "/" || clean == "." || isWindowsDriveRoot(clean) {
+	if clean == "" || clean == "/" || clean == `\` || clean == "." || isWindowsDriveRoot(clean) {
 		return true, "System root directory is protected"
 	}
 	if runtime.GOOS == "windows" {
