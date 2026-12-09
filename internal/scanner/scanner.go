@@ -41,6 +41,9 @@ type Result struct {
 // ProgressFn receives throttled scan progress updates.
 type ProgressFn func(model.ScanProgress)
 
+// DeltaFn receives batches of newly discovered file entries and empty directories during scanning.
+type DeltaFn func(entries []model.FileEntry, emptyDirs []model.FileEntry)
+
 type inodeKey struct {
 	dev int32
 	ino uint64
@@ -103,6 +106,11 @@ func readDirUnsorted(dir string) ([]os.DirEntry, error) {
 
 // Scan walks rootPath concurrently, collects macOS file metadata, folder sizes, and duplicates.
 func Scan(ctx context.Context, rootPath string, cfg model.AppConfig, onProgress ProgressFn) (*Result, error) {
+	return ScanStream(ctx, rootPath, cfg, onProgress, nil)
+}
+
+// ScanStream walks rootPath concurrently and streams newly discovered entries/empty dirs via onDelta.
+func ScanStream(ctx context.Context, rootPath string, cfg model.AppConfig, onProgress ProgressFn, onDelta DeltaFn) (*Result, error) {
 	start := time.Now()
 	cleanRoot, err := filepath.Abs(filepath.Clean(rootPath))
 	if err != nil {
@@ -282,10 +290,9 @@ func Scan(ctx context.Context, rootPath string, cfg model.AppConfig, onProgress 
 				continue
 			}
 
-			// Hidden file/folder filtering (except macOS junk & known build cache dirs).
-			isMacClutter := name == ".DS_Store" || strings.HasPrefix(name, "._")
+			// Hidden file/folder filtering (except known hidden build cache dirs like .next / .venv).
 			isKnownBuildDir := de.IsDir() && IsBuildArtifactDir(name, dir, hasMarker)
-			if strings.HasPrefix(name, ".") && !cfg.Rules.IncludeHidden && !isMacClutter && !isKnownBuildDir {
+			if strings.HasPrefix(name, ".") && !cfg.Rules.IncludeHidden && !isKnownBuildDir {
 				visibleItems++
 				continue
 			}
@@ -364,12 +371,22 @@ func Scan(ctx context.Context, rootPath string, cfg model.AppConfig, onProgress 
 
 		// Commit regular files in this directory under one brief lock.
 		if len(localItems) > 0 {
+			var deltaBatch []model.FileEntry
+			if onDelta != nil {
+				deltaBatch = make([]model.FileEntry, len(localItems))
+			}
 			mu.Lock()
-			for _, it := range localItems {
+			for i, it := range localItems {
 				items = append(items, it)
 				addTypeAndBucketLocked(it.entry.RelPath, false, it.entry.TypeGroup, it.entry.Size, 1, time.Unix(it.entry.ModifiedAtUnix, 0))
+				if deltaBatch != nil {
+					deltaBatch[i] = it.entry
+				}
 			}
 			mu.Unlock()
+			if onDelta != nil {
+				onDelta(deltaBatch, nil)
+			}
 		}
 
 		// Dispatch heavy dirs (node_modules, .app) and child subdirs concurrently using bounded semaphore.
@@ -406,6 +423,10 @@ func Scan(ctx context.Context, rootPath string, cfg model.AppConfig, onProgress 
 				items = append(items, scannedItem{entry: entry})
 				addTypeAndBucketLocked(job.relPath, true, groupKey, size, count, latestMod)
 				mu.Unlock()
+				emit("scanning", job.relPath, false)
+				if onDelta != nil {
+					onDelta([]model.FileEntry{entry}, nil)
+				}
 			}
 
 			select {
@@ -433,6 +454,9 @@ func Scan(ctx context.Context, rootPath string, cfg model.AppConfig, onProgress 
 					mu.Lock()
 					emptyDirs = append(emptyDirs, e)
 					mu.Unlock()
+					if onDelta != nil {
+						onDelta(nil, []model.FileEntry{e})
+					}
 				}
 			}
 

@@ -1,18 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Copy, Minus, Square, X } from "lucide-react";
-import { currentWindow, isMyGo, runtime } from "mygo-runtime";
+import { currentWindow } from "mygo-runtime";
 import type { Messages } from "../i18n";
-
-export function usesCustomWindowControls(): boolean {
-  return isMyGo() && runtime().platform !== "darwin";
-}
-
-export function isWindowsPlatform(): boolean {
-  if (isMyGo()) {
-    return runtime().platform === "win32";
-  }
-  return typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
-}
+import { usesCustomWindowControls } from "../utils/platform";
 
 interface WindowControlsProps {
   t: Messages;
@@ -36,6 +26,13 @@ export const WindowControls: React.FC<WindowControlsProps> = ({ t }) => {
     window.addEventListener("resize", syncMaximized);
     return () => window.removeEventListener("resize", syncMaximized);
   }, [show, syncMaximized]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("win-maximized", show && maximized);
+    return () => {
+      document.documentElement.classList.remove("win-maximized");
+    };
+  }, [show, maximized]);
 
   if (!show) return null;
 

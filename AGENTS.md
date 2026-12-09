@@ -21,6 +21,7 @@ Do not change the product name, bundle identifier, app data location, or cleanup
 ```text
 .
 ├── main.go                         # MyGo lifecycle, bound Sift methods, events, window, file-drop handling
+├── tray.go                         # System tray / menu bar controller, MyGo watcher stream, desktop notifications
 ├── thumb.go                        # Bounded image thumbnail decoding and in-memory data-URI cache
 ├── mygo.config.ts                  # App identity, dev/build commands, generated binding destination
 ├── package.json                    # Bun frontend and MyGo scripts
@@ -30,24 +31,37 @@ Do not change the product name, bundle identifier, app data location, or cleanup
 │   ├── scanner/
 │   │   ├── scanner.go              # Concurrent read-only walker, size/hash caches, duplicate detection
 │   │   ├── caches.go               # Curated user cache/log/developer-cache scan
+│   │   ├── smart_checkup.go        # Smart Checkup virtual path and high-frequency user folder list
+│   │   ├── disks_darwin.go         # macOS volume enumeration via statfs
+│   │   ├── disks_windows.go        # Windows drive enumeration via kernel32
+│   │   ├── disks_other.go          # Fallback volume enumeration
 │   │   ├── classify.go             # Bundles, build artifacts, type groups, localized destinations
 │   │   ├── stat_darwin.go          # macOS file timestamps
 │   │   └── stat_other.go           # Non-darwin compilation fallback
-│   ├── analyzer/analyzer.go        # Scoring, safe/review classification, largest-file report
+│   ├── analyzer/
+│   │   ├── analyzer.go             # Scoring, safe/review classification, largest-file report
+│   │   └── smart_checkup.go        # Unified Smart Checkup streaming orchestrator
 │   ├── cleaner/cleaner.go          # Preview validation and cancellable Trash execution
-│   ├── organizer/organizer.go      # Plan/apply flow and persisted undo history
+│   ├── organizer/organizer.go      # Plan/apply flow, single-item watch organize, persisted undo history
+│   ├── watcher/watcher.go          # Decoupled background folder watch engine, temp filtering, stability probe
 │   └── engine_test.go              # End-to-end backend integration test
 ├── src/
-│   ├── App.tsx                     # Root state and scan/cleanup/organize/config orchestration
+│   ├── App.tsx                     # Root state and scan/cleanup/organize/watch/config orchestration
 │   ├── index.css                   # Theme tokens and shared control primitives
 │   ├── mygo.ts                     # GENERATED Go bindings; never edit directly
 │   ├── i18n/
 │   │   ├── types.ts                # Locale union and strict Messages interface
 │   │   ├── index.ts                # Locale registry/detection and Intl date helpers
 │   │   └── locales/*.ts            # Complete translations for all supported locales
-│   ├── components/                 # Views and interaction surfaces
+│   ├── hooks/
+│   │   └── useWatchWorkflow.ts     # Background watcher status, tray label sync, watch activity actions
+│   ├── components/
+│   │   ├── workspace/
+│   │   │   └── WorkspaceHeader.tsx # Topbar with target selector popover (disks, Deep Scan (~), quick & recent folders)
+│   │   └── settings/
+│   │       └── WatchSettingsSection.tsx # Background auto-organize rules, tray prefs, activity log
 │   └── utils/format.ts             # Locale-aware display and path formatting
-└── resources/                      # App icon and design source assets
+└── resources/                      # App icon, tray icon, and design source assets
 ```
 
 Generated/output directories such as `dist/`, `build/`, and `.mygo/` are not source. Do not edit or commit generated build artifacts unless the release workflow explicitly requires them.
@@ -63,17 +77,20 @@ flowchart LR
     Analyzer --> UI
     Bridge -->|preview + execute| Cleaner[guarded Trash adapter]
     Bridge -->|plan ID + apply| Organizer[organizer + undo history]
-    Bridge -->|scanProgress / taskProgress / folderDropped| UI
+    Bridge -->|watch rules + activity| Watcher[decoupled watcher.Manager]
+    Bridge -->|tray + notifications| Tray[tray.go / MyGo]
+    Bridge -->|scanProgress / scanPartial / taskProgress / watchStatus / watchActivity| UI
 ```
 
 Important interfaces:
 
-- `main.go` is the native seam. It owns MyGo binding, operation cancellation, native dialogs, Finder/Quick Look actions, and event emission. Domain rules belong in `internal/`, not in handlers.
+- `main.go` is the native seam. It owns MyGo binding, single-instance lock, hide-to-tray lifecycle, operation cancellation, native dialogs, Finder/Quick Look actions, and event emission. Domain rules belong in `internal/`, not in handlers.
+- `internal/watcher/watcher.go` is UI-agnostic and consumes `WatchFactory` + `organizer.Service`; `tray.go` adapts `mygo.WatchFiles`, `mygo.NewTray`, and `mygo.NewNotification`.
 - `internal/model/types.go` is the shared contract. Any change can affect generated TypeScript and every frontend caller.
 - `scanner.Scan` returns raw facts; `analyzer.BuildReport` applies cleanup heuristics. Keep filesystem discovery separate from policy scoring.
-- Cleanup and organization have two-stage interfaces: preview/plan first, execution second. Execution must independently re-check protection because files and configuration can change after preview.
+- Cleanup and manual organization have two-stage interfaces: preview/plan first, execution second. Execution must independently re-check protection because files and configuration can change after preview.
 - Scan cancellation and task cancellation are separate. Starting a new scan cancels the previous scan; starting a Trash/organize task cancels the previous task. Preserve partial-result and progress behavior.
-- Configuration and organizer history live under MyGo's user-data directory, with `~/Library/Application Support/Sift` as fallback. The directory contains normalized `config.json` and the latest organizer undo batches in `organize_history.json`.
+- Configuration and organizer history live under MyGo's user-data directory, with `~/Library/Application Support/Sift` as fallback. The directory contains normalized `config.json`, manual undo batches in `organize_history.json`, and background watch entries in `auto_organize_history.json`.
 
 ## 3. Non-Negotiable Safety Invariants
 
@@ -84,6 +101,7 @@ Important interfaces:
 - Folder scanning does not follow symbolic links and skips `.git`; cache scanning rejects symbolic-link targets. Preserve these rules to prevent traversal loops and linked-path escapes.
 - Preserve context cancellation in directory walking, hashing, cleanup, and organization loops.
 - `ScanSystemCaches` must remain a curated user-level scan and continue excluding Apple-critical caches. Do not broaden it into arbitrary system locations.
+- Default launch opens the disk-first Home (`OnboardingView`) showing mounted disk capacity cards, one-click `ScanSmartCheckup` (curated caches + high-frequency user folders), quick/recent folder shortcuts, and folder-picker / drop entry; scans start only when user-initiated. Full volume scanning is reserved for non-system volumes or explicit `Deep Scan (~)`, and Organize actions are disabled on disk roots, `~`, and virtual targets.
 - `JunkCandidates`, `LargestFiles`, duplicate results, and bulk selections must exclude protected and whitelisted paths.
 - Automatic cleanup selection may include only candidates whose `safety === "safe"`. Items marked `review` require explicit user selection. This is a recommendation policy, not the mutation security boundary; the cleaner authorizes paths through protection checks.
 
@@ -104,12 +122,12 @@ Important interfaces:
 
 ### Organization and undo
 
-- Always generate and display an `OrganizePlan` before applying it. Plans are held only in memory, expire on restart, and must be applied by exact `PlanID`; unchecked files travel as `ExcludedPaths`.
-- Respect exclusions and re-check whitelist protection during apply.
+- Manual folder organization must generate and display an `OrganizePlan` before applying it. Plans are held only in memory, expire on restart, and must be applied by exact `PlanID`; unchecked files travel as `ExcludedPaths`.
+- Background watching (`internal/watcher`) is strictly opt-in per explicit folder rule (`WatchRule`), starts with empty rules by default, and applies only to newly arriving or renamed top-level items (never pre-existing clutter) after temporary-download filtering (`IsTemporaryFile`) and two-step file stability probing. Rules support `auto` (silent move + optional notification) or `notify` (notification only, no mutation).
+- Respect exclusions and re-check `config.ProtectionMatcher` (system guardrails + user whitelist) during both manual apply and background auto-organize execution.
 - Skip symbolic links, existing category/date destination folders, protected paths, and ordinary directories unless `OrganizeDirs` is enabled. macOS bundles are atomic movable items categorized as applications; never descend into them.
 - Resolve destination collisions by renaming; never overwrite existing files.
-- Record every successful move needed for undo, including a partially completed cancelled batch. Recording an undo batch consumes its plan.
-- Persist at most the latest 20 undo batches in `organize_history.json`. Undo reverses moves in reverse order and may remove only empty directories recorded as created by that batch; it must never recursively delete content.
+- Manual organization persists at most the latest 20 undo batches in `organize_history.json`. Background auto-organize persists up to 100 individual moves in `auto_organize_history.json` so background activity never evicts manual undo batches. Undo reverses moves without overwriting and may remove only empty directories recorded as created by that move/batch; it must never recursively delete content.
 
 ## 4. Go↔TypeScript and MyGo Rules
 

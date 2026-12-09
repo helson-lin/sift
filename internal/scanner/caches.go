@@ -51,10 +51,18 @@ type cacheTargetSpec struct {
 	minBytes int64
 }
 
+// PartialReportFn receives throttled partial ScanReports while cache scanning runs.
+type PartialReportFn func(model.ScanReport)
+
 // ScanSystemCaches safely inspects curated user-level system/app caches, logs, and developer caches.
 // On Windows, this runs C-drive Quick Clean mode (Temp, browser caches, GPU/shader caches, dev caches, old installers).
 // It is strictly read-only, respects user whitelist protection, and excludes system-critical locations.
 func ScanSystemCaches(ctx context.Context, cfg model.AppConfig, onProgress ProgressFn) (model.ScanReport, error) {
+	return ScanSystemCachesStream(ctx, cfg, onProgress, nil)
+}
+
+// ScanSystemCachesStream inspects curated cache targets and emits throttled partial reports via onPartial.
+func ScanSystemCachesStream(ctx context.Context, cfg model.AppConfig, onProgress ProgressFn, onPartial PartialReportFn) (model.ScanReport, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return model.ScanReport{
@@ -97,7 +105,7 @@ func ScanSystemCaches(ctx context.Context, cfg model.AppConfig, onProgress Progr
 		collectLinuxCacheSpecs(home, addSpec)
 	}
 
-	return scanCacheSpecs(ctx, specs, cfg, onProgress)
+	return scanCacheSpecs(ctx, specs, cfg, onProgress, onPartial)
 }
 
 func collectDarwinCacheSpecs(home string, addSpec func(cacheTargetSpec)) {
@@ -432,7 +440,7 @@ func collectLinuxCacheSpecs(home string, addSpec func(cacheTargetSpec)) {
 	}
 }
 
-func scanCacheSpecs(ctx context.Context, specs []cacheTargetSpec, cfg model.AppConfig, onProgress ProgressFn) (model.ScanReport, error) {
+func scanCacheSpecs(ctx context.Context, specs []cacheTargetSpec, cfg model.AppConfig, onProgress ProgressFn, onPartial PartialReportFn) (model.ScanReport, error) {
 	start := time.Now()
 	now := time.Now()
 	matcher := config.NewProtectionMatcher(cfg.Whitelist)
@@ -454,6 +462,7 @@ func scanCacheSpecs(ctx context.Context, specs []cacheTargetSpec, cfg model.AppC
 		protectedSkipped atomic.Int64
 		scannedItems     atomic.Int64
 		scannedBytes     atomic.Int64
+		lastPartialNano  atomic.Int64
 		candidates       = make([]model.JunkCandidate, 0, len(specs))
 		largest          = make([]model.FileEntry, 0, len(specs))
 	)
@@ -578,7 +587,23 @@ func scanCacheSpecs(ctx context.Context, specs []cacheTargetSpec, cfg model.AppC
 				mu.Lock()
 				candidates = append(candidates, cand)
 				largest = append(largest, entry)
+				var candCopy []model.JunkCandidate
+				var largeCopy []model.FileEntry
+				if onPartial != nil && ctx.Err() == nil {
+					nowNano := time.Now().UnixNano()
+					prev := lastPartialNano.Load()
+					if (prev == 0 || nowNano-prev >= int64(350*time.Millisecond)) && lastPartialNano.CompareAndSwap(prev, nowNano) {
+						candCopy = make([]model.JunkCandidate, len(candidates))
+						copy(candCopy, candidates)
+						largeCopy = make([]model.FileEntry, len(largest))
+						copy(largeCopy, largest)
+					}
+				}
 				mu.Unlock()
+
+				if candCopy != nil {
+					onPartial(buildCacheReport(now, start, int(scannedItems.Load()), int(protectedSkipped.Load()), candCopy, largeCopy))
+				}
 			}
 		}()
 	}
@@ -588,20 +613,30 @@ func scanCacheSpecs(ctx context.Context, specs []cacheTargetSpec, cfg model.AppC
 		return model.ScanReport{}, ctx.Err()
 	}
 
+	return buildCacheReport(now, start, int(scannedItems.Load()), int(protectedSkipped.Load()), candidates, largest), nil
+}
+
+func buildCacheReport(now, start time.Time, scannedItems, protectedSkipped int, candidates []model.JunkCandidate, largest []model.FileEntry) model.ScanReport {
 	sort.Slice(candidates, func(i, j int) bool {
 		if candidates[i].Safety != candidates[j].Safety {
 			return candidates[i].Safety == "safe"
 		}
-		return candidates[i].Size > candidates[j].Size
+		if candidates[i].Size != candidates[j].Size {
+			return candidates[i].Size > candidates[j].Size
+		}
+		return candidates[i].Path < candidates[j].Path
 	})
 	sort.Slice(largest, func(i, j int) bool {
-		return largest[i].Size > largest[j].Size
+		if largest[i].Size != largest[j].Size {
+			return largest[i].Size > largest[j].Size
+		}
+		return largest[i].Path < largest[j].Path
 	})
 
 	var summary model.ScanSummary
-	summary.TotalFiles = int(scannedItems.Load())
+	summary.TotalFiles = scannedItems
 	summary.TotalDirs = len(candidates)
-	summary.ProtectedSkippedCount = int(protectedSkipped.Load())
+	summary.ProtectedSkippedCount = protectedSkipped
 	summary.DurationMs = time.Since(start).Milliseconds()
 
 	for _, c := range candidates {
@@ -618,12 +653,16 @@ func scanCacheSpecs(ctx context.Context, specs []cacheTargetSpec, cfg model.AppC
 	}
 
 	return model.ScanReport{
-		RootPath:       SystemCachesVirtualPath,
-		ScannedAt:      now.Format(time.RFC3339),
-		Summary:        summary,
-		JunkCandidates: candidates,
-		LargestFiles:   largest,
-	}, nil
+		RootPath:        SystemCachesVirtualPath,
+		ScannedAt:       now.Format(time.RFC3339),
+		Summary:         summary,
+		FolderBreakdown: []model.FolderSizeItem{},
+		TypeBreakdown:   []model.TypeSizeItem{},
+		JunkCandidates:  candidates,
+		LargestFiles:    largest,
+		DuplicateGroups: []model.DuplicateGroup{},
+		Errors:          []string{},
+	}
 }
 
 func maxInt(a, b int) int {

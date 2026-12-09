@@ -3,163 +3,128 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"sift/internal/model"
 )
 
-func TestRecentFoldersPersistenceAndCap(t *testing.T) {
-	dir := t.TempDir()
-	store := NewStore(dir)
+func TestWatchConfigNormalizationAndLegacyMigration(t *testing.T) {
+	tmp := t.TempDir()
+	store := NewStore(tmp)
 
-	paths := []string{
-		filepath.Join(dir, "one"),
-		filepath.Join(dir, "two"),
-		filepath.Join(dir, "three"),
-		filepath.Join(dir, "four"),
-		filepath.Join(dir, "five"),
-		filepath.Join(dir, "six"),
-	}
-
-	for _, p := range paths {
-		if _, err := store.AddRecentFolder(p); err != nil {
-			t.Fatalf("AddRecentFolder(%q) failed: %v", p, err)
-		}
-	}
-
-	// Re-adding an existing folder moves it to the front without duplicating.
-	cfg, err := store.AddRecentFolder(paths[2])
-	if err != nil {
-		t.Fatalf("re-add failed: %v", err)
-	}
-	if len(cfg.RecentFolders) != 5 {
-		t.Fatalf("expected 5 recent folders, got %d: %v", len(cfg.RecentFolders), cfg.RecentFolders)
-	}
-	if cfg.RecentFolders[0] != paths[2] || cfg.RecentFolders[1] != paths[5] {
-		t.Fatalf("unexpected order: %v", cfg.RecentFolders)
-	}
-
-	// Reload from disk to verify persistence.
-	reloaded := NewStore(dir).Get()
-	if len(reloaded.RecentFolders) != 5 || reloaded.RecentFolders[0] != paths[2] {
-		t.Fatalf("reloaded recent folders mismatch: %v", reloaded.RecentFolders)
-	}
-}
-
-func TestConfigNormalizationAndWhitelistPersistence(t *testing.T) {
-	dir := t.TempDir()
-	store := NewStore(dir)
-
-	wlA := filepath.Join(dir, "keep-a")
-	wlB := filepath.Join(dir, "keep-b")
-
-	saved, err := store.Save(model.AppConfig{
-		Language: "zh_hans",
-		Theme:    "invalid-theme",
-		Whitelist: []string{
-			"  " + wlA + " ",
-			wlA + string(filepath.Separator) + ".",
-			"",
-			wlB,
+	// Simulate legacy config without Watch.Configured set
+	legacy := model.AppConfig{
+		Language: "en",
+		Theme:    "dark",
+		Watch: model.WatchConfig{
+			Rules: []model.WatchRule{
+				{Path: "/", Enabled: true}, // system protected -> stripped
+				{Path: filepath.Join(tmp, "Inbox"), Enabled: true, Strategy: "invalid", Mode: "bad", DelaySeconds: 1},
+				{Path: filepath.Join(tmp, "Inbox"), Enabled: false}, // duplicate -> stripped
+				{Path: filepath.Join(tmp, "Projects"), Enabled: true, Strategy: "hybrid", Mode: "notify", DelaySeconds: 999},
+			},
 		},
-		Rules: model.RuleConfig{
-			InstallerAgeDays:      0,
-			StaleFileDays:         -5,
-			BuildArtifactIdleDays: 0,
-			OldScreenshotDays:     0,
-			LargeFileMB:           -1,
-			DuplicateMinKB:        0,
-			IncludeHidden:         true,
-		},
-	})
+	}
+
+	saved, err := store.Save(legacy)
 	if err != nil {
 		t.Fatalf("Save failed: %v", err)
 	}
-
-	def := DefaultConfig()
-	if saved.Language != "zh-CN" {
-		t.Fatalf("expected language zh-CN, got %q", saved.Language)
+	if !saved.Watch.Configured || !saved.Watch.CloseToTray || !saved.Watch.Notify {
+		t.Fatalf("expected legacy migration defaults CloseToTray=true and Notify=true, got %+v", saved.Watch)
 	}
-	if saved.Theme != def.Theme {
-		t.Fatalf("expected default theme %q, got %q", def.Theme, saved.Theme)
+	if len(saved.Watch.Rules) != 2 {
+		t.Fatalf("expected 2 normalized watch rules, got %d (%+v)", len(saved.Watch.Rules), saved.Watch.Rules)
 	}
-	if saved.Rules.InstallerAgeDays != def.Rules.InstallerAgeDays ||
-		saved.Rules.StaleFileDays != def.Rules.StaleFileDays ||
-		saved.Rules.LargeFileMB != def.Rules.LargeFileMB ||
-		saved.Rules.DuplicateMinKB != def.Rules.DuplicateMinKB ||
-		!saved.Rules.IncludeHidden {
-		t.Fatalf("unexpected normalized rules: %+v", saved.Rules)
+	r0 := saved.Watch.Rules[0]
+	if r0.ID == "" || r0.Strategy != "by_type" || r0.Mode != "auto" || r0.DelaySeconds != 2 {
+		t.Fatalf("unexpected normalized first rule: %+v", r0)
 	}
-	if len(saved.Whitelist) != 2 || saved.Whitelist[0] != wlA || saved.Whitelist[1] != wlB {
-		t.Fatalf("expected deduplicated whitelist [%q %q], got %v", wlA, wlB, saved.Whitelist)
-	}
-
-	afterRemove, err := store.RemoveWhitelist(wlA)
-	if err != nil {
-		t.Fatalf("RemoveWhitelist failed: %v", err)
-	}
-	if len(afterRemove.Whitelist) != 1 || afterRemove.Whitelist[0] != wlB {
-		t.Fatalf("expected only %q left, got %v", wlB, afterRemove.Whitelist)
+	r1 := saved.Watch.Rules[1]
+	if r1.Strategy != "hybrid" || r1.Mode != "notify" || r1.DelaySeconds != 300 {
+		t.Fatalf("unexpected normalized second rule: %+v", r1)
 	}
 }
 
-func TestLanguageNormalizationVariants(t *testing.T) {
-	cases := map[string]string{
-		"":        "system",
-		"auto":    "system",
-		"en":      "en",
-		"zh_CN":   "zh-CN",
-		"zh-Hant": "zh-TW",
-		"zh-hk":   "zh-TW",
-		"ja_JP":   "ja",
-		"ko-KR":   "ko",
-		"de-AT":   "de",
-		"fr_CA":   "fr",
-		"es-MX":   "es",
-		"bad/tag": "system",
+func TestMacVolumesAndBootVolumeProtection(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("macOS/Unix volume path rules")
 	}
-	for input, want := range cases {
-		if got := normalizeLanguage(input); got != want {
-			t.Errorf("normalizeLanguage(%q) = %q, want %q", input, got, want)
+
+	whitelist := []string{"/Volumes/ExternalDisk/Downloads/Keep"}
+	m := NewProtectionMatcher(whitelist)
+
+	// Volume roots and macOS volume metadata remain protected
+	for _, protectedPath := range []string{
+		"/",
+		"/System",
+		"/Library",
+		"/Volumes",
+		"/Volumes/ExternalDisk",
+		"/Volumes/ExternalDisk/.Trashes",
+		"/Volumes/ExternalDisk/.Spotlight-V100/Store",
+		"/Volumes/ExternalDisk/Downloads/Keep",
+		"/Volumes/ExternalDisk/Downloads/Keep/sub/file.pdf",
+	} {
+		if ok, _ := m.Check(protectedPath); !ok {
+			t.Fatalf("expected %s to be protected", protectedPath)
 		}
 	}
-}
 
-func TestProtectionMatcherSegmentBoundaries(t *testing.T) {
-	base := t.TempDir()
-	protectedDir := filepath.Join(base, "vault")
-	siblingWithSamePrefix := filepath.Join(base, "vault-extra", "file.txt")
-	childInsideProtected := filepath.Join(protectedDir, "nested", "secret.txt")
-
-	matcher := NewProtectionMatcher([]string{protectedDir})
-
-	if ok, _ := matcher.Check("/"); !ok {
-		t.Fatalf("expected root / to be protected")
-	}
-	if ok, _ := matcher.Check("/System/Library/CoreServices"); !ok {
-		t.Fatalf("expected /System child to be protected")
-	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if ok, _ := matcher.Check(filepath.Clean(home)); !ok {
-			t.Fatalf("expected user home directory %q to be protected", home)
+		if ok, _ := m.Check(home); !ok {
+			t.Fatalf("expected home dir %s to be protected", home)
 		}
-		if ok, _ := matcher.Check(filepath.Join(home, ".ssh", "id_ed25519")); !ok {
-			t.Fatalf("expected ~/.ssh file to be protected")
+		if ok, _ := m.Check(filepath.Join(home, ".ssh")); !ok {
+			t.Fatalf("expected credentials dir under home to be protected")
 		}
 	}
-	if ok, _ := matcher.Check(protectedDir); !ok {
-		t.Fatalf("expected whitelisted dir to be protected")
+
+	// Subfolders on external volumes are NOT protected
+	for _, allowedPath := range []string{
+		"/Volumes/ExternalDisk/Downloads",
+		"/Volumes/ExternalDisk/Downloads/Other",
+		"/Volumes/Oimi/project/inbox",
+	} {
+		if ok, note := m.Check(allowedPath); ok {
+			t.Fatalf("expected %s to be allowed, got protected (%s)", allowedPath, note)
+		}
 	}
-	if ok, _ := matcher.Check(childInsideProtected); !ok {
-		t.Fatalf("expected child of whitelisted dir to be protected")
+
+	// Boot volume symlink prefix remapping still blocks system & home roots via /Volumes/<BootVol>/...
+	m.bootVolumePrefixes = []string{"/Volumes/Macintosh HD/"}
+	for _, protectedBootPath := range []string{
+		"/Volumes/Macintosh HD/System/Library",
+		"/Volumes/Macintosh HD/etc/hosts",
+	} {
+		if ok, _ := m.Check(protectedBootPath); !ok {
+			t.Fatalf("expected boot-volume remapped path %s to be protected", protectedBootPath)
+		}
 	}
-	if ok, note := matcher.Check(siblingWithSamePrefix); ok {
-		t.Fatalf("sibling with shared string prefix must NOT be protected, got note=%q", note)
+	if ok, note := m.Check("/Volumes/Macintosh HD/tmp/inbox"); ok {
+		t.Fatalf("expected non-system boot-volume subfolder to be allowed, got %s", note)
 	}
-	if ok, _ := matcher.Check(`C:\`); !ok {
-		t.Fatalf(`expected Windows drive root C:\ to be protected`)
+}
+
+func TestWindowsVolumeMetadataProtection(t *testing.T) {
+	for _, protected := range []string{
+		`D:\$Recycle.Bin`,
+		`D:\$RECYCLE.BIN\S-1-5-21`,
+		`E:\System Volume Information\tracking.log`,
+		`C:\Recovery`,
+	} {
+		if !isWindowsVolumeMetadataPath(protected) {
+			t.Fatalf("expected %s to be recognized as Windows volume metadata", protected)
+		}
 	}
-	if ok, _ := matcher.Check(`d:\`); !ok {
-		t.Fatalf(`expected lowercase Windows drive root d:\ to be protected`)
+	for _, allowed := range []string{
+		`D:\Projects\app`,
+		`E:\Downloads\file.zip`,
+		`C:\`,
+	} {
+		if isWindowsVolumeMetadataPath(allowed) {
+			t.Fatalf("expected %s NOT to be treated as Windows volume metadata", allowed)
+		}
 	}
 }

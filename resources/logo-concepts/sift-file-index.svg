@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">Sift — File Index</title>
+  <path fill="#f5f1e8" d="M380 100h264c127 0 191 0 236 45s44 108 44 235v264c0 127 1 191-44 236s-109 44-236 44H380c-127 0-191 1-236-44s-44-109-44-236V380c0-127-1-191 44-235s109-45 236-45Z"/>
+  <g id="mark">
+    <path fill="#1e1e1f" d="M267 324 605 265q19-3 19 16v86l-20 4v-81l-280 48v145l-57 42Z"/>
+    <path fill="#1e1e1f" d="M348 393 684 336q19-3 19 16v257l-21 5V361l-311 53v94l-23-13Z"/>
+    <path fill="#34d399" d="m582 389 17-24q5-7 14-9l70-12q20-3 20 15v47l-131 22q-9 1-5-8Z"/>
+    <path fill="#1e1e1f" d="m267 444 332 187 158-41v153l-210 54-280-78Z"/>
+  </g>
+</svg>

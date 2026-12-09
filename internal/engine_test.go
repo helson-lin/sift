@@ -36,6 +36,7 @@ func TestScannerAnalyzerCleanerAndOrganizer(t *testing.T) {
 
 	// Populate test directory with representative macOS junk, duplicates, build cache, and protected file
 	createAgedFile(t, filepath.Join(root, ".DS_Store"), []byte("dsstore"), 2)
+	createAgedFile(t, filepath.Join(root, "partial.tmp"), []byte("tmp"), 2)
 	createAgedFile(t, filepath.Join(root, "OldApp.dmg"), bytes.Repeat([]byte("a"), 200*1024), 45)
 	createAgedFile(t, filepath.Join(root, "Screenshot 2025-01-01 at 10.00.00.png"), bytes.Repeat([]byte("p"), 100*1024), 80)
 
@@ -84,12 +85,34 @@ func TestScannerAnalyzerCleanerAndOrganizer(t *testing.T) {
 		if c.Path == secretPath {
 			t.Fatalf("whitelisted path %s must never appear in junk candidates", secretPath)
 		}
+		if c.Name == ".DS_Store" {
+			t.Fatalf(".DS_Store must be skipped when IncludeHidden is false")
+		}
 		foundCategories[c.Category] = true
 	}
 	for _, want := range []string{"temp_log", "installer", "build_cache", "duplicate"} {
 		if !foundCategories[want] {
 			t.Fatalf("expected junk category %q to be detected; found: %+v", want, foundCategories)
 		}
+	}
+
+	// Verify .DS_Store is detected when IncludeHidden is enabled
+	cfgWithHidden := cfg
+	cfgWithHidden.Rules.IncludeHidden = true
+	scanHiddenRes, err := scanner.Scan(context.Background(), root, cfgWithHidden, nil)
+	if err != nil {
+		t.Fatalf("Scan with IncludeHidden failed: %v", err)
+	}
+	hiddenReport := analyzer.BuildReport(scanHiddenRes, cfgWithHidden)
+	foundDSStore := false
+	for _, c := range hiddenReport.JunkCandidates {
+		if c.Name == ".DS_Store" && c.Category == "temp_log" {
+			foundDSStore = true
+			break
+		}
+	}
+	if !foundDSStore {
+		t.Fatalf("expected .DS_Store to be detected when IncludeHidden is true")
 	}
 
 	// 2. Cleaner preview & mock trash
@@ -156,5 +179,120 @@ func TestScannerAnalyzerCleanerAndOrganizer(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "report.pdf")); err != nil {
 		t.Fatalf("expected report.pdf restored to root: %v", err)
+	}
+}
+
+func TestStreamBuilderParityAndProtection(t *testing.T) {
+	root := t.TempDir()
+	dataDir := t.TempDir()
+
+	createAgedFile(t, filepath.Join(root, ".DS_Store"), []byte("dsstore"), 2)
+	createAgedFile(t, filepath.Join(root, "OldInstaller.dmg"), bytes.Repeat([]byte("a"), 200*1024), 45)
+	secretPath := filepath.Join(root, "protected.dmg")
+	createAgedFile(t, secretPath, bytes.Repeat([]byte("k"), 200*1024), 45)
+
+	store := config.NewStore(dataDir)
+	cfg, err := store.AddWhitelist(secretPath)
+	if err != nil {
+		t.Fatalf("AddWhitelist: %v", err)
+	}
+
+	builder := analyzer.NewBuilder(root, time.Now(), cfg)
+	var deltaCount int
+	scanRes, err := scanner.ScanStream(context.Background(), root, cfg, nil, func(entries []model.FileEntry, emptyDirs []model.FileEntry) {
+		deltaCount += len(entries) + len(emptyDirs)
+		builder.AddEntries(entries)
+		builder.AddEmptyDirs(emptyDirs)
+	})
+	if err != nil {
+		t.Fatalf("ScanStream failed: %v", err)
+	}
+	if deltaCount == 0 {
+		t.Fatalf("expected ScanStream to emit deltas")
+	}
+
+	streamSnap := builder.Snapshot(analyzer.SnapshotMeta{
+		TotalFiles:            scanRes.TotalFiles,
+		TotalDirs:             scanRes.TotalDirs,
+		TotalSize:             scanRes.TotalSize,
+		ProtectedSkippedCount: scanRes.ProtectedSkippedCount,
+		Duration:              scanRes.Duration,
+	})
+	fullReport := analyzer.BuildReport(scanRes, cfg)
+
+	if len(streamSnap.JunkCandidates) != len(fullReport.JunkCandidates) {
+		t.Fatalf("stream candidates=%d, full=%d", len(streamSnap.JunkCandidates), len(fullReport.JunkCandidates))
+	}
+	if len(streamSnap.LargestFiles) != len(fullReport.LargestFiles) {
+		t.Fatalf("stream largest=%d, full=%d", len(streamSnap.LargestFiles), len(fullReport.LargestFiles))
+	}
+	for _, c := range streamSnap.JunkCandidates {
+		if c.Path == secretPath {
+			t.Fatalf("whitelisted path %s must never appear in partial snapshot", secretPath)
+		}
+	}
+}
+
+func TestRunSmartCheckup(t *testing.T) {
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+	t.Setenv("USERPROFILE", fakeHome)
+	t.Setenv("LOCALAPPDATA", filepath.Join(fakeHome, "AppData", "Local"))
+
+	downloads := filepath.Join(fakeHome, "Downloads")
+	desktop := filepath.Join(fakeHome, "Desktop")
+
+	dmgPath := filepath.Join(downloads, "AppInstaller.dmg")
+	createAgedFile(t, dmgPath, bytes.Repeat([]byte("a"), 256*1024), 45)
+	protectedDmg := filepath.Join(downloads, "Protected.dmg")
+	createAgedFile(t, protectedDmg, bytes.Repeat([]byte("k"), 256*1024), 45)
+
+	dupData := bytes.Repeat([]byte("dup-smart-checkup-12345"), 4000)
+	createAgedFile(t, filepath.Join(desktop, "note.pdf"), dupData, 15)
+	createAgedFile(t, filepath.Join(desktop, "note copy.pdf"), dupData, 5)
+
+	cfg := config.DefaultConfig()
+	cfg.Whitelist = []string{protectedDmg}
+
+	var partials int
+	report, err := analyzer.RunSmartCheckup(
+		context.Background(),
+		cfg,
+		[]string{downloads, desktop},
+		nil,
+		func(p model.ScanReport) {
+			if p.RootPath != scanner.SmartCheckupVirtualPath {
+				t.Errorf("partial rootPath = %q, want %q", p.RootPath, scanner.SmartCheckupVirtualPath)
+			}
+			partials++
+		},
+	)
+	if err != nil {
+		t.Fatalf("RunSmartCheckup failed: %v", err)
+	}
+	if report.RootPath != scanner.SmartCheckupVirtualPath {
+		t.Fatalf("report.RootPath = %q, want %q", report.RootPath, scanner.SmartCheckupVirtualPath)
+	}
+	if partials == 0 {
+		t.Fatalf("expected RunSmartCheckup to emit partial reports")
+	}
+	if len(report.DuplicateGroups) != 1 {
+		t.Fatalf("expected 1 duplicate group, got %d", len(report.DuplicateGroups))
+	}
+
+	seenDmg := false
+	for _, c := range report.JunkCandidates {
+		if c.Path == protectedDmg {
+			t.Fatalf("whitelisted path %s must never appear in smart checkup report", protectedDmg)
+		}
+		if c.Path == dmgPath {
+			seenDmg = true
+			if c.RelPath != "Downloads/AppInstaller.dmg" {
+				t.Fatalf("expected prefixed RelPath Downloads/AppInstaller.dmg, got %q", c.RelPath)
+			}
+		}
+	}
+	if !seenDmg {
+		t.Fatalf("expected installer %s in smart checkup candidates", dmgPath)
 	}
 }

@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -26,6 +28,13 @@ func DefaultConfig() model.AppConfig {
 			LargeFileMB:           100,
 			DuplicateMinKB:        64,
 			IncludeHidden:         false,
+		},
+		Watch: model.WatchConfig{
+			Configured:  true,
+			Paused:      false,
+			CloseToTray: true,
+			Notify:      true,
+			Rules:       []model.WatchRule{},
 		},
 	}
 }
@@ -149,17 +158,88 @@ func normalizeConfig(cfg model.AppConfig) model.AppConfig {
 		}
 	}
 	cfg.RecentFolders = recentCleaned
+	cfg.Watch = normalizeWatchConfig(cfg.Watch)
 	return cfg
+}
+
+func normalizeWatchConfig(w model.WatchConfig) model.WatchConfig {
+	if !w.Configured {
+		w.Configured = true
+		w.CloseToTray = true
+		w.Notify = true
+	}
+	ci := runtime.GOOS == "windows"
+	seen := make(map[string]struct{}, len(w.Rules))
+	normalized := make([]model.WatchRule, 0, len(w.Rules))
+	for _, r := range w.Rules {
+		rawPath := strings.TrimSpace(r.Path)
+		if rawPath == "" {
+			continue
+		}
+		cp := filepath.Clean(rawPath)
+		if protected, _ := IsPathProtected(cp, nil); protected {
+			continue
+		}
+		key := normalizeMatchPath(cp, ci)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+
+		id := strings.TrimSpace(r.ID)
+		if id == "" {
+			id = randomRuleID()
+		}
+		strategy := r.Strategy
+		if strategy != "by_type" && strategy != "by_date" && strategy != "hybrid" {
+			strategy = "by_type"
+		}
+		mode := r.Mode
+		if mode != "auto" && mode != "notify" {
+			mode = "auto"
+		}
+		delay := r.DelaySeconds
+		if delay <= 0 {
+			delay = 5
+		} else if delay < 2 {
+			delay = 2
+		} else if delay > 300 {
+			delay = 300
+		}
+		normalized = append(normalized, model.WatchRule{
+			ID:            id,
+			Path:          cp,
+			Enabled:       r.Enabled,
+			Strategy:      strategy,
+			Mode:          mode,
+			OrganizeDirs:  r.OrganizeDirs,
+			IncludeHidden: r.IncludeHidden,
+			DelaySeconds:  delay,
+		})
+	}
+	w.Rules = normalized
+	return w
+}
+
+func randomRuleID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func cloneConfig(cfg model.AppConfig) model.AppConfig {
+	out := cfg
+	out.Whitelist = append([]string{}, cfg.Whitelist...)
+	out.RecentFolders = append([]string{}, cfg.RecentFolders...)
+	out.Watch.Rules = append([]model.WatchRule{}, cfg.Watch.Rules...)
+	return out
 }
 
 // Get returns a copy of the current configuration.
 func (s *Store) Get() model.AppConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := s.cfg
-	out.Whitelist = append([]string{}, s.cfg.Whitelist...)
-	out.RecentFolders = append([]string{}, s.cfg.RecentFolders...)
-	return out
+	return cloneConfig(s.cfg)
 }
 
 // Save normalizes and persists the configuration.
@@ -168,19 +248,16 @@ func (s *Store) Save(cfg model.AppConfig) (model.AppConfig, error) {
 	defer s.mu.Unlock()
 	s.cfg = normalizeConfig(cfg)
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
-		return s.cfg, err
+		return cloneConfig(s.cfg), err
 	}
 	data, err := json.MarshalIndent(s.cfg, "", "  ")
 	if err != nil {
-		return s.cfg, err
+		return cloneConfig(s.cfg), err
 	}
 	if err := os.WriteFile(s.path, data, 0o644); err != nil {
-		return s.cfg, err
+		return cloneConfig(s.cfg), err
 	}
-	out := s.cfg
-	out.Whitelist = append([]string{}, s.cfg.Whitelist...)
-	out.RecentFolders = append([]string{}, s.cfg.RecentFolders...)
-	return out, nil
+	return cloneConfig(s.cfg), nil
 }
 
 // AddRecentFolder prepends a folder path to the recent-folders list and persists it.
@@ -258,7 +335,6 @@ func initSystemProtected() {
 				"/var/root",
 				"/private/var/db",
 				"/private/var/root",
-				"/Volumes",
 			}
 		}
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
@@ -300,10 +376,11 @@ type prefixRule struct {
 
 // ProtectionMatcher is a precompiled path protection checker for hot scan loops.
 type ProtectionMatcher struct {
-	caseInsensitive bool
-	home            string
-	sysRules        []prefixRule
-	userRules       []prefixRule
+	caseInsensitive    bool
+	home               string
+	sysRules           []prefixRule
+	userRules          []prefixRule
+	bootVolumePrefixes []string
 }
 
 // NewProtectionMatcher precompiles system and user whitelist rules once per scan.
@@ -325,7 +402,56 @@ func NewProtectionMatcher(whitelist []string) *ProtectionMatcher {
 		}
 		m.userRules = append(m.userRules, makePrefixRule(filepath.Clean(wl), ci))
 	}
+	if runtime.GOOS == "darwin" {
+		m.bootVolumePrefixes = detectBootVolumePrefixes()
+	}
 	return m
+}
+
+func detectBootVolumePrefixes() []string {
+	entries, err := os.ReadDir("/Volumes")
+	if err != nil {
+		return nil
+	}
+	var prefixes []string
+	for _, de := range entries {
+		if de.Type()&os.ModeSymlink == 0 {
+			continue
+		}
+		full := filepath.Join("/Volumes", de.Name())
+		if dest, err := os.Readlink(full); err == nil && filepath.Clean(dest) == "/" {
+			prefixes = append(prefixes, full+"/")
+		}
+	}
+	return prefixes
+}
+
+func isMacVolumeRoot(clean string) bool {
+	if clean == "/Volumes" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(clean, "/Volumes/")
+	return ok && rest != "" && !strings.Contains(rest, "/")
+}
+
+var macVolumeMetadataNames = map[string]bool{
+	".trashes":                true,
+	".spotlight-v100":         true,
+	".fseventsd":              true,
+	".documentrevisions-v100": true,
+	".temporaryitems":         true,
+}
+
+func isMacVolumeMetadataPath(clean string) bool {
+	rest, ok := strings.CutPrefix(clean, "/Volumes/")
+	if !ok {
+		return false
+	}
+	parts := strings.SplitN(rest, "/", 3)
+	if len(parts) < 2 || parts[0] == "" {
+		return false
+	}
+	return macVolumeMetadataNames[strings.ToLower(parts[1])]
 }
 
 func normalizeMatchPath(p string, caseInsensitive bool) string {
@@ -349,22 +475,60 @@ func isWindowsDriveRoot(p string) bool {
 	return len(p) == 3 && ((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')) && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
 }
 
+var windowsVolumeMetadataNames = map[string]bool{
+	"$recycle.bin":              true,
+	"system volume information": true,
+	"recovery":                  true,
+}
+
+func isWindowsVolumeMetadataPath(clean string) bool {
+	if len(clean) < 4 || clean[1] != ':' || (clean[2] != '\\' && clean[2] != '/') {
+		return false
+	}
+	rest := strings.ReplaceAll(clean[3:], "/", `\`)
+	parts := strings.SplitN(rest, `\`, 2)
+	if len(parts) == 0 || parts[0] == "" {
+		return false
+	}
+	return windowsVolumeMetadataNames[strings.ToLower(parts[0])]
+}
+
 // Check tests whether an already-clean absolute path is protected.
 func (m *ProtectionMatcher) Check(clean string) (bool, string) {
 	if clean == "/" || clean == "." || isWindowsDriveRoot(clean) {
 		return true, "System root directory is protected"
 	}
+	if runtime.GOOS == "windows" {
+		if isWindowsVolumeMetadataPath(clean) {
+			return true, "Protected system or credentials path"
+		}
+	} else {
+		if isMacVolumeRoot(clean) {
+			return true, "Volume root directory is protected"
+		}
+		if isMacVolumeMetadataPath(clean) {
+			return true, "Protected system or credentials path"
+		}
+	}
 	target := normalizeMatchPath(clean, m.caseInsensitive)
-	if m.home != "" && target == m.home {
+	effective := target
+	for _, bp := range m.bootVolumePrefixes {
+		if strings.HasPrefix(target, bp) {
+			effective = filepath.Clean("/" + strings.TrimPrefix(target, bp))
+			break
+		}
+	}
+	if m.home != "" && effective == m.home {
 		return true, "User home directory is protected"
 	}
 	for _, r := range m.sysRules {
-		if target == r.exact || strings.HasPrefix(target, r.prefix) {
+		if effective == r.exact || strings.HasPrefix(effective, r.prefix) {
 			return true, "Protected system or credentials path"
 		}
 	}
 	for _, r := range m.userRules {
-		if target == r.exact || strings.HasPrefix(target, r.prefix) {
+		if target == r.exact || strings.HasPrefix(target, r.prefix) ||
+			effective == r.exact || strings.HasPrefix(effective, r.prefix) {
 			return true, "Protected by user whitelist"
 		}
 	}

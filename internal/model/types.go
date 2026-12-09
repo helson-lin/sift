@@ -11,13 +11,14 @@ type RuleConfig struct {
 	IncludeHidden         bool  `json:"includeHidden"`
 }
 
-// AppConfig is persisted user configuration (whitelist + analysis rules + UI prefs).
+// AppConfig is persisted user configuration (whitelist + analysis rules + watch + UI prefs).
 type AppConfig struct {
-	Language      string     `json:"language"` // "en" | "zh" | "ja"
-	Theme         string     `json:"theme"`    // "system" | "light" | "dark"
-	Whitelist     []string   `json:"whitelist"`
-	RecentFolders []string   `json:"recentFolders"`
-	Rules         RuleConfig `json:"rules"`
+	Language      string      `json:"language"` // "en" | "zh" | "ja"
+	Theme         string      `json:"theme"`    // "system" | "light" | "dark"
+	Whitelist     []string    `json:"whitelist"`
+	RecentFolders []string    `json:"recentFolders"`
+	Rules         RuleConfig  `json:"rules"`
+	Watch         WatchConfig `json:"watch"`
 }
 
 // TaskProgress streams live progress for batch Trash or Organize operations.
@@ -270,4 +271,88 @@ type UndoStatus struct {
 	RootPath    string `json:"rootPath,omitempty"`
 	MovedCount  int    `json:"movedCount,omitempty"`
 	CreatedAt   string `json:"createdAt,omitempty"`
+}
+
+// WatchRule configures background folder watching and auto-organization for a folder.
+type WatchRule struct {
+	ID            string `json:"id"`
+	Path          string `json:"path"`
+	Enabled       bool   `json:"enabled"`
+	Strategy      string `json:"strategy"` // "by_type" | "by_date" | "hybrid"
+	Mode          string `json:"mode"`     // "auto" | "notify"
+	OrganizeDirs  bool   `json:"organizeDirs"`
+	IncludeHidden bool   `json:"includeHidden"`
+	DelaySeconds  int    `json:"delaySeconds"`
+}
+
+// WatchConfig configures background watcher behavior and watched folder rules.
+type WatchConfig struct {
+	Configured  bool        `json:"configured,omitempty"`
+	Paused      bool        `json:"paused"`
+	CloseToTray bool        `json:"closeToTray"`
+	Notify      bool        `json:"notify"`
+	Rules       []WatchRule `json:"rules"`
+}
+
+// WatchRuleStatus reports live runtime status for a watched folder rule.
+type WatchRuleStatus struct {
+	RuleID       string `json:"ruleId"`
+	Path         string `json:"path"`
+	Active       bool   `json:"active"`
+	PendingCount int    `json:"pendingCount"`
+	LastError    string `json:"lastError,omitempty"`
+	LastEventAt  string `json:"lastEventAt,omitempty"`
+}
+
+// WatchActivityEntry records an automatic move or notification triggered by a watcher.
+type WatchActivityEntry struct {
+	ID          string   `json:"id"`
+	RuleID      string   `json:"ruleId"`
+	RootPath    string   `json:"rootPath"`
+	Mode        string   `json:"mode"` // "auto" | "notify"
+	SourcePath  string   `json:"sourcePath"`
+	SourceName  string   `json:"sourceName"`
+	TargetPath  string   `json:"targetPath,omitempty"`
+	TargetRel   string   `json:"targetRel,omitempty"`
+	CreatedDirs []string `json:"createdDirs,omitempty"`
+	Timestamp   string   `json:"timestamp"`
+	Undone      bool     `json:"undone,omitempty"`
+}
+
+// WatchStatusSnapshot provides current background watcher state and recent activity to the UI.
+type WatchStatusSnapshot struct {
+	Paused         bool                 `json:"paused"`
+	ActiveCount    int                  `json:"activeCount"`
+	OpenAtLogin    bool                 `json:"openAtLogin"`
+	Rules          []WatchRuleStatus    `json:"rules"`
+	RecentActivity []WatchActivityEntry `json:"recentActivity"`
+}
+
+// DiskVolume describes a mounted local or external disk volume and its scan entry point.
+type DiskVolume struct {
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	Path       string  `json:"path"`
+	ScanTarget string  `json:"scanTarget"`
+	IsSystem   bool    `json:"isSystem"`
+	TotalBytes int64   `json:"totalBytes"`
+	UsedBytes  int64   `json:"usedBytes"`
+	FreeBytes  int64   `json:"freeBytes"`
+	UsedPct    float64 `json:"usedPct"`
+}
+
+// TrayLabels holds localized menu bar / tray and notification copy sent from the frontend.
+type TrayLabels struct {
+	OpenApp          string `json:"openApp"`
+	PauseWatch       string `json:"pauseWatch"`
+	ResumeWatch      string `json:"resumeWatch"`
+	StatusWatching   string `json:"statusWatching"`
+	StatusPaused     string `json:"statusPaused"`
+	StatusIdle       string `json:"statusIdle"`
+	UndoLastAuto     string `json:"undoLastAuto"`
+	QuitApp          string `json:"quitApp"`
+	NotifAutoTitle   string `json:"notifAutoTitle"`
+	NotifAutoBody    string `json:"notifAutoBody"`
+	NotifNotifyTitle string `json:"notifNotifyTitle"`
+	NotifNotifyBody  string `json:"notifNotifyBody"`
 }

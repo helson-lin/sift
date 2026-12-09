@@ -111,6 +111,8 @@ export interface Messages {
   obPick: string;
   obQuickTitle: string;
   obSafeFoot: string;
+  obStartCheckup: string;
+  obDropHint: string;
   clearTitle: string;
   clearSub: (days: number) => string;
   clearResetWheel: string;
@@ -183,6 +185,58 @@ export interface Messages {
   winQuickClean: string;
   winQuickCleanSub: string;
   explorer: string;
+  // Background Auto-Organize & Tray
+  secWatch: string;
+  watchStatusActive: (n: number) => string;
+  watchStatusPaused: string;
+  watchStatusIdle: string;
+  watchPausedToggle: [string, string];
+  watchCloseToTrayMac: [string, string];
+  watchCloseToTrayWin: [string, string];
+  watchOpenAtLogin: [string, string];
+  watchNotify: [string, string];
+  watchFoldersTitle: (n: number) => string;
+  watchFoldersEmpty: string;
+  watchDialogTitle: string;
+  watchDialogBtn: string;
+  watchModeAuto: string;
+  watchModeNotify: string;
+  watchDelay: string;
+  watchUnitSec: string;
+  watchRuleActive: string;
+  watchRulePaused: string;
+  watchRuleOff: string;
+  watchRuleUnavailable: string;
+  watchActivityTitle: string;
+  watchActivityClear: string;
+  watchActivityNotifyTag: string;
+  watchActivityUndone: string;
+  watchActivityUndo: string;
+  watchHeaderTitle: string;
+  tWatchRuleAdded: (name: string) => string;
+  tWatchUndone: (name: string) => string;
+  trayLabels: {
+    openApp: string;
+    pauseWatch: string;
+    resumeWatch: string;
+    statusWatching: string;
+    statusPaused: string;
+    statusIdle: string;
+    undoLastAuto: string;
+    quitApp: string;
+    notifAutoTitle: string;
+    notifAutoBody: string;
+    notifNotifyTitle: string;
+    notifNotifyBody: string;
+  };
+  // Disk-first pinned strip & Smart Checkup
+  smartCheckup: string;
+  smartCheckupSub: string;
+  deepScanHome: string;
+  deepScanHomeTitle: string;
+  disksLabel: string;
+  diskFree: (free: string) => string;
+  diskTooltip: (name: string, used: string, total: string, free: string) => string;
 }
 
 export function baseName(p?: string): string {

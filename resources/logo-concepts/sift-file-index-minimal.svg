@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+  <title id="title">Sift — File Index</title>
+  <desc id="desc">An emerald filing tab follows the diagonal opening of a charcoal pocket on an ivory tile.</desc>
+  <path id="tile" fill="#f5f1e8" d="M380 100h264c127 0 191 0 236 45s44 108 44 235v264c0 127 1 191-44 236s-109 44-236 44H380c-127 0-191 1-236-44s-44-109-44-236V380c0-127-1-191 44-235s109-45 236-45Z"/>
+  <g id="mark">
+    <path id="pocket" fill="#1e1e1f" d="M280 302h96v84l308 148 60-19v139l-244 50-220-64Z"/>
+    <path id="index-tab" fill="#34d399" d="m496 421 72-75h176l-75 158Z"/>
+  </g>
+</svg>

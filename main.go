@@ -7,7 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"sift/internal/analyzer"
 	"sift/internal/cleaner"
@@ -15,6 +18,7 @@ import (
 	"sift/internal/model"
 	"sift/internal/organizer"
 	"sift/internal/scanner"
+	"sift/internal/watcher"
 
 	"github.com/egoist/mygo"
 )
@@ -22,11 +26,23 @@ import (
 // ScanProgressEvent streams live directory scan progress to the frontend.
 var ScanProgressEvent = mygo.NewEvent[model.ScanProgress]("scanProgress")
 
+// ScanPartialEvent streams progressive partial scan reports to the frontend during a scan.
+var ScanPartialEvent = mygo.NewEvent[model.ScanReport]("scanPartial")
+
 // TaskProgressEvent streams live progress for batch Trash / Organize tasks.
 var TaskProgressEvent = mygo.NewEvent[model.TaskProgress]("taskProgress")
 
 // FolderDroppedEvent fires when a folder (or file's parent folder) is dropped onto the window.
 var FolderDroppedEvent = mygo.NewEvent[string]("folderDropped")
+
+// WatchStatusEvent streams background folder watcher status snapshots to the frontend.
+var WatchStatusEvent = mygo.NewEvent[model.WatchStatusSnapshot]("watchStatus")
+
+// WatchActivityEvent notifies the frontend when a watcher moves or flags a file.
+var WatchActivityEvent = mygo.NewEvent[model.WatchActivityEntry]("watchActivity")
+
+// WatchOpenFolderEvent asks the frontend to open a watched folder after clicking its notification.
+var WatchOpenFolderEvent = mygo.NewEvent[string]("watchOpenFolder")
 
 // Sift is the Go backend service bound to the frontend via MyGo.
 type Sift struct {
@@ -34,6 +50,9 @@ type Sift struct {
 	store        *config.Store
 	cleaner      *cleaner.Service
 	organizer    *organizer.Service
+	watcher      *watcher.Manager
+	tray         *trayController
+	mainWin      *mygo.Window
 	activeCancel context.CancelFunc
 	taskCancel   context.CancelFunc
 }
@@ -48,10 +67,72 @@ func newSiftService() *Sift {
 			dataDir = filepath.Join(home, "Library", "Application Support", "Sift")
 		}
 	}
-	return &Sift{
+	svc := &Sift{
 		store:     config.NewStore(dataDir),
 		cleaner:   cleaner.New(mygo.Shell.TrashItem),
 		organizer: organizer.New(dataDir),
+	}
+	svc.watcher = watcher.NewManager(watcher.Options{
+		DataDir:           dataDir,
+		GetConfig:         svc.store.Get,
+		Organizer:         svc.organizer,
+		WatchFactory:      mygoWatchFactory,
+		OpenAtLogin:       mygo.App.OpenAtLogin,
+		EffectiveLanguage: resolveEffectiveLanguage,
+		OnStatusChange: func(snap model.WatchStatusSnapshot) {
+			if tray := svc.currentTray(); tray != nil {
+				tray.refresh(snap)
+			}
+			if w := svc.currentWindow(); w != nil {
+				_ = WatchStatusEvent.Emit(w, snap)
+			}
+		},
+		OnActivity: func(entry model.WatchActivityEntry) {
+			if w := svc.currentWindow(); w != nil {
+				_ = WatchActivityEvent.Emit(w, entry)
+			}
+			if tray := svc.currentTray(); tray != nil {
+				tray.sendNotification(entry, svc.store.Get())
+			}
+		},
+	})
+	return svc
+}
+
+func (d *Sift) setMainWindow(w *mygo.Window) {
+	d.mu.Lock()
+	d.mainWin = w
+	d.mu.Unlock()
+}
+
+func (d *Sift) currentWindow() *mygo.Window {
+	d.mu.Lock()
+	w := d.mainWin
+	d.mu.Unlock()
+	return w
+}
+
+func (d *Sift) setTray(t *trayController) {
+	d.mu.Lock()
+	d.tray = t
+	d.mu.Unlock()
+}
+
+func (d *Sift) currentTray() *trayController {
+	d.mu.Lock()
+	t := d.tray
+	d.mu.Unlock()
+	return t
+}
+
+func (d *Sift) showMainWindow() {
+	if runtime.GOOS == "darwin" {
+		mygo.App.Dock.Show()
+	}
+	if w := d.currentWindow(); w != nil {
+		w.Show()
+		w.Restore()
+		w.Focus()
 	}
 }
 
@@ -83,6 +164,20 @@ func (d *Sift) GetQuickFolders() []model.QuickFolder {
 		})
 	}
 	return out
+}
+
+// GetDisks returns mounted fixed/external disk volumes with live space usage.
+func (d *Sift) GetDisks() []model.DiskVolume {
+	return scanner.ListDisks()
+}
+
+// GetHomeDir returns the current user's cleaned home directory path.
+func (d *Sift) GetHomeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Clean(home)
 }
 
 // PickFolder opens a native macOS folder chooser sheet and returns the selected path.
@@ -142,64 +237,136 @@ func (d *Sift) PickWhitelistPath(ctx context.Context, prompt model.DialogPrompt)
 	return d.store.AddWhitelist(paths[0])
 }
 
+func (d *Sift) beginScan(ctx context.Context) (context.Context, func()) {
+	d.mu.Lock()
+	if d.activeCancel != nil {
+		d.activeCancel()
+	}
+	scanCtx, cancel := context.WithCancel(ctx)
+	d.activeCancel = cancel
+	d.mu.Unlock()
+	return scanCtx, func() {
+		cancel()
+		d.mu.Lock()
+		d.activeCancel = nil
+		d.mu.Unlock()
+	}
+}
+
 // ScanFolder scans a folder, computes sizes/timestamps/duplicates, and scores junk candidates.
 func (d *Sift) ScanFolder(ctx context.Context, req model.ScanRequest) (model.ScanReport, error) {
 	if req.Path == "" {
 		return model.ScanReport{}, fmt.Errorf("folder path is required")
 	}
 
-	d.mu.Lock()
-	if d.activeCancel != nil {
-		d.activeCancel()
-	}
-	scanCtx, cancel := context.WithCancel(ctx)
-	d.activeCancel = cancel
-	d.mu.Unlock()
-	defer func() {
-		cancel()
-		d.mu.Lock()
-		d.activeCancel = nil
-		d.mu.Unlock()
-	}()
+	scanCtx, finish := d.beginScan(ctx)
+	defer finish()
 
 	win := mygo.CallerWindow(ctx)
 	cfg := d.store.Get()
 
-	scanRes, err := scanner.Scan(scanCtx, req.Path, cfg, func(p model.ScanProgress) {
+	cleanRoot, absErr := filepath.Abs(filepath.Clean(req.Path))
+	if absErr != nil {
+		cleanRoot = req.Path
+	}
+	start := time.Now()
+	live := analyzer.NewBuilder(cleanRoot, start, cfg)
+	var liveMu sync.Mutex
+	var lastPartialNano atomic.Int64
+	var dirty atomic.Bool
+
+	emitPartial := func(p model.ScanProgress, force bool) {
+		if win == nil || scanCtx.Err() != nil {
+			return
+		}
+		if !force && !dirty.Load() {
+			return
+		}
+		nowNano := time.Now().UnixNano()
+		if !force {
+			prev := lastPartialNano.Load()
+			if prev != 0 && nowNano-prev < int64(400*time.Millisecond) {
+				return
+			}
+			if prev == 0 && nowNano-start.UnixNano() < int64(150*time.Millisecond) {
+				return
+			}
+			if !lastPartialNano.CompareAndSwap(prev, nowNano) {
+				return
+			}
+		} else {
+			lastPartialNano.Store(nowNano)
+		}
+		dirty.Store(false)
+		liveMu.Lock()
+		snap := live.Snapshot(analyzer.SnapshotMeta{
+			TotalFiles: p.ScannedFiles,
+			TotalDirs:  p.ScannedDirs,
+			TotalSize:  p.TotalBytes,
+			Duration:   time.Since(start),
+		})
+		liveMu.Unlock()
+		if len(snap.JunkCandidates) > 0 || len(snap.LargestFiles) > 0 || force {
+			_ = ScanPartialEvent.Emit(win, snap)
+		}
+	}
+
+	scanRes, err := scanner.ScanStream(scanCtx, req.Path, cfg, func(p model.ScanProgress) {
 		if win != nil {
 			_ = ScanProgressEvent.Emit(win, p)
 		}
+		emitPartial(p, p.Stage == "hashing")
+	}, func(entries []model.FileEntry, emptyDirs []model.FileEntry) {
+		liveMu.Lock()
+		live.AddEntries(entries)
+		live.AddEmptyDirs(emptyDirs)
+		liveMu.Unlock()
+		dirty.Store(true)
 	})
 	if err != nil {
 		return model.ScanReport{}, err
 	}
 
-	_, _ = d.store.AddRecentFolder(req.Path)
+	if protected, _ := config.IsPathProtected(cleanRoot, nil); !protected {
+		_, _ = d.store.AddRecentFolder(req.Path)
+	}
 	return analyzer.BuildReport(scanRes, cfg), nil
 }
 
 // ScanSystemCaches safely inspects user-level macOS app caches, logs, and developer build caches.
 func (d *Sift) ScanSystemCaches(ctx context.Context) (model.ScanReport, error) {
-	d.mu.Lock()
-	if d.activeCancel != nil {
-		d.activeCancel()
-	}
-	scanCtx, cancel := context.WithCancel(ctx)
-	d.activeCancel = cancel
-	d.mu.Unlock()
-	defer func() {
-		cancel()
-		d.mu.Lock()
-		d.activeCancel = nil
-		d.mu.Unlock()
-	}()
+	scanCtx, finish := d.beginScan(ctx)
+	defer finish()
 
 	win := mygo.CallerWindow(ctx)
 	cfg := d.store.Get()
 
-	return scanner.ScanSystemCaches(scanCtx, cfg, func(p model.ScanProgress) {
+	return scanner.ScanSystemCachesStream(scanCtx, cfg, func(p model.ScanProgress) {
 		if win != nil {
 			_ = ScanProgressEvent.Emit(win, p)
+		}
+	}, func(partial model.ScanReport) {
+		if win != nil && scanCtx.Err() == nil {
+			_ = ScanPartialEvent.Emit(win, partial)
+		}
+	})
+}
+
+// ScanSmartCheckup inspects curated system/dev caches plus key user folders in one unified pass.
+func (d *Sift) ScanSmartCheckup(ctx context.Context) (model.ScanReport, error) {
+	scanCtx, finish := d.beginScan(ctx)
+	defer finish()
+
+	win := mygo.CallerWindow(ctx)
+	cfg := d.store.Get()
+
+	return analyzer.RunSmartCheckup(scanCtx, cfg, scanner.SmartCheckupFolders(), func(p model.ScanProgress) {
+		if win != nil {
+			_ = ScanProgressEvent.Emit(win, p)
+		}
+	}, func(partial model.ScanReport) {
+		if win != nil && scanCtx.Err() == nil {
+			_ = ScanPartialEvent.Emit(win, partial)
 		}
 	})
 }
@@ -307,9 +474,13 @@ func (d *Sift) GetConfig() model.AppConfig {
 	return d.store.Get()
 }
 
-// SaveConfig persists updated whitelist, rules, language, and theme.
+// SaveConfig persists updated whitelist, rules, watch settings, language, and theme.
 func (d *Sift) SaveConfig(cfg model.AppConfig) (model.AppConfig, error) {
-	return d.store.Save(cfg)
+	saved, err := d.store.Save(cfg)
+	if err == nil && d.watcher != nil {
+		d.watcher.Sync(saved)
+	}
+	return saved, err
 }
 
 // ResetRules restores default analysis rule thresholds while keeping whitelist & language/theme.
@@ -321,12 +492,153 @@ func (d *Sift) ResetRules() (model.AppConfig, error) {
 
 // AddWhitelist protects a path from being flagged or modified.
 func (d *Sift) AddWhitelist(path string) (model.AppConfig, error) {
-	return d.store.AddWhitelist(path)
+	saved, err := d.store.AddWhitelist(path)
+	if err == nil && d.watcher != nil {
+		d.watcher.Sync(saved)
+	}
+	return saved, err
 }
 
 // RemoveWhitelist removes a path from user whitelist protection.
 func (d *Sift) RemoveWhitelist(path string) (model.AppConfig, error) {
-	return d.store.RemoveWhitelist(path)
+	saved, err := d.store.RemoveWhitelist(path)
+	if err == nil && d.watcher != nil {
+		d.watcher.Sync(saved)
+	}
+	return saved, err
+}
+
+// GetWatchStatus returns the live background watcher snapshot and recent activity.
+func (d *Sift) GetWatchStatus() model.WatchStatusSnapshot {
+	if d.watcher == nil {
+		return model.WatchStatusSnapshot{}
+	}
+	return d.watcher.Snapshot(mygo.App.OpenAtLogin())
+}
+
+// AddWatchRule validates, saves, and activates a new watched folder rule.
+func (d *Sift) AddWatchRule(rule model.WatchRule) (model.AppConfig, error) {
+	cleanPath, err := filepath.Abs(filepath.Clean(strings.TrimSpace(rule.Path)))
+	if err != nil {
+		return d.store.Get(), fmt.Errorf("invalid folder path: %w", err)
+	}
+	info, err := os.Stat(cleanPath)
+	if err != nil || !info.IsDir() {
+		return d.store.Get(), fmt.Errorf("folder does not exist: %s", cleanPath)
+	}
+	cfg := d.store.Get()
+	if protected, note := config.IsPathProtected(cleanPath, cfg.Whitelist); protected {
+		return cfg, fmt.Errorf("%s", note)
+	}
+	rule.Path = cleanPath
+	for i, existing := range cfg.Watch.Rules {
+		if filepath.Clean(existing.Path) == cleanPath {
+			rule.ID = existing.ID
+			cfg.Watch.Rules[i] = rule
+			saved, saveErr := d.store.Save(cfg)
+			if saveErr == nil && d.watcher != nil {
+				d.watcher.Sync(saved)
+			}
+			return saved, saveErr
+		}
+	}
+	cfg.Watch.Rules = append(cfg.Watch.Rules, rule)
+	saved, saveErr := d.store.Save(cfg)
+	if saveErr == nil && d.watcher != nil {
+		d.watcher.Sync(saved)
+	}
+	return saved, saveErr
+}
+
+// UpdateWatchRule updates an existing watched folder rule and re-syncs background watchers.
+func (d *Sift) UpdateWatchRule(rule model.WatchRule) (model.AppConfig, error) {
+	cfg := d.store.Get()
+	for i := range cfg.Watch.Rules {
+		if cfg.Watch.Rules[i].ID == rule.ID {
+			if rule.Path == "" {
+				rule.Path = cfg.Watch.Rules[i].Path
+			}
+			cfg.Watch.Rules[i] = rule
+			break
+		}
+	}
+	saved, err := d.store.Save(cfg)
+	if err == nil && d.watcher != nil {
+		d.watcher.Sync(saved)
+	}
+	return saved, err
+}
+
+// RemoveWatchRule deletes a watched folder rule and stops its watcher.
+func (d *Sift) RemoveWatchRule(ruleID string) (model.AppConfig, error) {
+	cfg := d.store.Get()
+	filtered := make([]model.WatchRule, 0, len(cfg.Watch.Rules))
+	for _, r := range cfg.Watch.Rules {
+		if r.ID != ruleID {
+			filtered = append(filtered, r)
+		}
+	}
+	cfg.Watch.Rules = filtered
+	saved, err := d.store.Save(cfg)
+	if err == nil && d.watcher != nil {
+		d.watcher.Sync(saved)
+	}
+	return saved, err
+}
+
+// SetWatchPaused pauses or resumes all background folder watchers.
+func (d *Sift) SetWatchPaused(paused bool) (model.AppConfig, error) {
+	cfg := d.store.Get()
+	cfg.Watch.Paused = paused
+	saved, err := d.store.Save(cfg)
+	if err == nil && d.watcher != nil {
+		d.watcher.Sync(saved)
+	}
+	return saved, err
+}
+
+// UndoWatchActivity reverses one automatic move from background watch activity history.
+func (d *Sift) UndoWatchActivity(activityID string) (model.WatchStatusSnapshot, error) {
+	if d.watcher == nil {
+		return model.WatchStatusSnapshot{}, fmt.Errorf("watcher unavailable")
+	}
+	if _, err := d.watcher.UndoActivity(activityID); err != nil {
+		return d.GetWatchStatus(), err
+	}
+	snap := d.GetWatchStatus()
+	if tray := d.currentTray(); tray != nil {
+		tray.refresh(snap)
+	}
+	return snap, nil
+}
+
+// ClearWatchActivity clears recorded background watch activity entries.
+func (d *Sift) ClearWatchActivity() model.WatchStatusSnapshot {
+	if d.watcher == nil {
+		return model.WatchStatusSnapshot{}
+	}
+	snap := d.watcher.ClearActivity()
+	if tray := d.currentTray(); tray != nil {
+		tray.refresh(snap)
+	}
+	return snap
+}
+
+// SetOpenAtLogin updates the OS login autostart setting for Sift.
+func (d *Sift) SetOpenAtLogin(enabled bool) (bool, error) {
+	err := mygo.App.SetOpenAtLogin(enabled)
+	snap := d.GetWatchStatus()
+	if w := d.currentWindow(); w != nil {
+		_ = WatchStatusEvent.Emit(w, snap)
+	}
+	return snap.OpenAtLogin, err
+}
+
+// SetTrayLabels updates localized menu bar / tray and notification strings from the frontend.
+func (d *Sift) SetTrayLabels(labels model.TrayLabels) {
+	if tray := d.currentTray(); tray != nil {
+		tray.setLabels(labels)
+	}
 }
 
 // RevealInFinder reveals the given file or folder in macOS Finder.
@@ -345,23 +657,71 @@ func (d *Sift) QuickLook(path string) error {
 }
 
 func main() {
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+
 	svc := newSiftService()
 	mygo.Bind(svc)
 
+	var quitting atomic.Bool
+	mygo.App.OnWindowAllClosed(func() {})
+	mygo.App.OnSecondInstance(func([]string, string) {
+		svc.showMainWindow()
+	})
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+		quitting.Store(true)
+	})
+	mygo.App.OnQuitCanceled(func() {
+		quitting.Store(false)
+	})
+	mygo.App.OnQuit(func() {
+		svc.watcher.Close()
+	})
+	mygo.App.OnActivate(func(hasVisibleWindows bool) {
+		if !hasVisibleWindows {
+			svc.showMainWindow()
+		}
+	})
+	mygo.App.OnNotificationClick(func(id string) {
+		svc.showMainWindow()
+		if root, ok := strings.CutPrefix(id, notifyOpenPrefix); ok && root != "" {
+			if w := svc.currentWindow(); w != nil {
+				_ = WatchOpenFolderEvent.Emit(w, root)
+			}
+		}
+	})
+
 	mygo.App.WhenReady(func() {
-		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:                "Sift",
-			Width:                400,
-			Height:               680,
-			MinWidth:             400,
-			MinHeight:            580,
-			UseContentSize:       true,
-			BackgroundColor:      "light-dark(#f8f8fa, #1e1e1f)",
-			TitleBarStyle:        mygo.TitleBarHiddenInset,
-			TrafficLightPosition: &mygo.Point{X: 16, Y: 18},
-			HideWindowButtons:    runtime.GOOS != "darwin",
-			StateKey:             "sift-compact-v3",
-			URL:                  "/",
+		openedHidden := mygo.App.WasOpenedAtLogin()
+		opts := mygo.WindowOptions{
+			Title:           "Sift",
+			Width:           400,
+			Height:          680,
+			MinWidth:        400,
+			MinHeight:       580,
+			UseContentSize:  true,
+			Hidden:          openedHidden,
+			BackgroundColor: "light-dark(#f8f8fa, #1e1e1f)",
+			StateKey:        "sift-compact-v3",
+			URL:             "/",
+		}
+		configurePlatformWindow(&opts)
+		win := mygo.NewWindow(opts)
+		svc.setMainWindow(win)
+
+		if openedHidden && runtime.GOOS == "darwin" {
+			mygo.App.Dock.Hide()
+		}
+
+		win.OnClose(func(e *mygo.CloseEvent) {
+			if !quitting.Load() && svc.store.Get().Watch.CloseToTray {
+				e.PreventDefault()
+				win.Hide()
+				if runtime.GOOS == "darwin" {
+					mygo.App.Dock.Hide()
+				}
+			}
 		})
 
 		win.OnFileDrop(func(e *mygo.FileDropEvent) {
@@ -376,6 +736,25 @@ func main() {
 				_ = FolderDroppedEvent.Emit(win, p)
 			}
 		})
+
+		tray := newTrayController(
+			func() { svc.showMainWindow() },
+			func() {
+				cfg := svc.store.Get()
+				_, _ = svc.SetWatchPaused(!cfg.Watch.Paused)
+			},
+			func() {
+				if _, err := svc.watcher.UndoLatestAuto(); err == nil {
+					if tray := svc.currentTray(); tray != nil {
+						tray.refresh(svc.GetWatchStatus())
+					}
+				}
+			},
+		)
+		svc.setTray(tray)
+
+		svc.watcher.Sync(svc.store.Get())
+		tray.refresh(svc.GetWatchStatus())
 	})
 
 	if err := mygo.App.Run(); err != nil {

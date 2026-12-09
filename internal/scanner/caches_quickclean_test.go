@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"sift/internal/config"
+	"sift/internal/model"
 )
 
 func writeSizedAgedFile(t *testing.T, path string, sizeBytes int, ageDays int) {
@@ -67,9 +68,17 @@ func TestCollectAndScanWindowsCDriveQuickClean(t *testing.T) {
 
 	collectWindowsCacheSpecs(home, localAppData, roamingAppData, tempDir, cfg, addSpec)
 
-	report, err := scanCacheSpecs(context.Background(), specs, cfg, nil)
+	var partialReports int
+	report, err := scanCacheSpecs(context.Background(), specs, cfg, nil, func(partial model.ScanReport) {
+		if len(partial.JunkCandidates) > 0 {
+			partialReports++
+		}
+	})
 	if err != nil {
 		t.Fatalf("scanCacheSpecs failed: %v", err)
+	}
+	if partialReports == 0 {
+		t.Fatalf("expected at least one non-empty partial report during cache scan")
 	}
 
 	found := make(map[string]string)

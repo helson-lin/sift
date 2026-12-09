@@ -369,16 +369,7 @@ func (s *Service) UndoLast() (model.OrganizeApplyResult, error) {
 		res.MovedCount++
 	}
 
-	// Clean up empty directories that we created (deepest first).
-	sort.Slice(last.CreatedDirs, func(i, j int) bool {
-		return len(last.CreatedDirs[i]) > len(last.CreatedDirs[j])
-	})
-	for _, dir := range last.CreatedDirs {
-		entries, err := os.ReadDir(dir)
-		if err == nil && len(entries) == 0 {
-			_ = os.Remove(dir)
-		}
-	}
+	cleanupEmptyDirs(last.CreatedDirs)
 
 	s.mu.Lock()
 	if len(s.history) > 0 && s.history[len(s.history)-1].BatchID == last.BatchID {
@@ -388,6 +379,150 @@ func (s *Service) UndoLast() (model.OrganizeApplyResult, error) {
 	s.mu.Unlock()
 
 	return res, nil
+}
+
+// IsSystemOrOrganizedFolder reports whether name is a Sift destination category or YYYY-MM folder.
+func IsSystemOrOrganizedFolder(name string) bool {
+	return knownCategoryFolders[name] || yearMonthFolderRe.MatchString(name)
+}
+
+func (s *Service) inspectSingleItem(rootPath, sourcePath string, req model.OrganizeRequest, cfg model.AppConfig) (cleanRoot, cleanSource, targetPath, targetRel string, eligible bool) {
+	cleanRoot, err := filepath.Abs(filepath.Clean(rootPath))
+	if err != nil {
+		return "", "", "", "", false
+	}
+	cleanSource, err = filepath.Abs(filepath.Clean(sourcePath))
+	if err != nil {
+		return "", "", "", "", false
+	}
+	if filepath.Dir(cleanSource) != cleanRoot {
+		return "", "", "", "", false
+	}
+	if protected, _ := config.IsPathProtected(cleanRoot, cfg.Whitelist); protected {
+		return "", "", "", "", false
+	}
+	if protected, _ := config.IsPathProtected(cleanSource, cfg.Whitelist); protected {
+		return "", "", "", "", false
+	}
+
+	fi, err := os.Lstat(cleanSource)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		return "", "", "", "", false
+	}
+
+	name := filepath.Base(cleanSource)
+	if strings.HasPrefix(name, ".") && !req.IncludeHidden {
+		return "", "", "", "", false
+	}
+
+	isDir := fi.IsDir()
+	isBundle := isDir && scanner.IsMacBundle(name)
+	if isDir && !isBundle {
+		if IsSystemOrOrganizedFolder(name) || !req.OrganizeDirs {
+			return "", "", "", "", false
+		}
+	}
+
+	strategy := req.Strategy
+	if strategy != "by_type" && strategy != "by_date" && strategy != "hybrid" {
+		strategy = "by_type"
+	}
+
+	effectiveLang := req.Language
+	if effectiveLang == "" || effectiveLang == "system" {
+		effectiveLang = cfg.Language
+	}
+
+	targetFolder, _ := pickDestination(name, isDir, isBundle, fi.ModTime(), time.Now(), strategy, effectiveLang)
+	destDir := filepath.Join(cleanRoot, targetFolder)
+	targetPath, _ = resolveTargetPath(destDir, name, map[string]bool{})
+	rel, _ := filepath.Rel(cleanRoot, targetPath)
+	return cleanRoot, cleanSource, targetPath, filepath.ToSlash(rel), true
+}
+
+// CheckSingleItemEligible checks whether a top-level item should be organized and returns its target relative path.
+func (s *Service) CheckSingleItemEligible(rootPath, sourcePath string, req model.OrganizeRequest, cfg model.AppConfig) (string, bool) {
+	_, _, _, targetRel, eligible := s.inspectSingleItem(rootPath, sourcePath, req, cfg)
+	return targetRel, eligible
+}
+
+// OrganizeSingleItem safely moves one eligible top-level item into its category/date folder without altering organize_history.json.
+func (s *Service) OrganizeSingleItem(rootPath, sourcePath string, req model.OrganizeRequest, cfg model.AppConfig) (model.WatchActivityEntry, bool, error) {
+	cleanRoot, cleanSource, targetPath, targetRel, eligible := s.inspectSingleItem(rootPath, sourcePath, req, cfg)
+	if !eligible {
+		return model.WatchActivityEntry{}, false, nil
+	}
+
+	destDir := filepath.Dir(targetPath)
+	createdDirSet := make(map[string]bool)
+	var createdDirs []string
+	if _, err := os.Stat(destDir); os.IsNotExist(err) {
+		if err := os.MkdirAll(destDir, 0o755); err != nil {
+			return model.WatchActivityEntry{}, false, fmt.Errorf("create dir failed %s: %w", destDir, err)
+		}
+		recordCreatedDirs(cleanRoot, destDir, createdDirSet, &createdDirs)
+	}
+
+	finalTarget := targetPath
+	if _, err := os.Lstat(finalTarget); err == nil {
+		finalTarget, _ = resolveTargetPath(destDir, filepath.Base(cleanSource), map[string]bool{})
+	}
+	if err := os.Rename(cleanSource, finalTarget); err != nil {
+		cleanupEmptyDirs(createdDirs)
+		return model.WatchActivityEntry{}, false, fmt.Errorf("move failed %s: %w", filepath.Base(cleanSource), err)
+	}
+
+	if rel, err := filepath.Rel(cleanRoot, finalTarget); err == nil {
+		targetRel = filepath.ToSlash(rel)
+	}
+
+	return model.WatchActivityEntry{
+		ID:          randomID(),
+		RootPath:    cleanRoot,
+		Mode:        "auto",
+		SourcePath:  cleanSource,
+		SourceName:  filepath.Base(cleanSource),
+		TargetPath:  finalTarget,
+		TargetRel:   targetRel,
+		CreatedDirs: createdDirs,
+		Timestamp:   time.Now().Format(time.RFC3339),
+	}, true, nil
+}
+
+// UndoSingleMove restores one automatically organized item without overwriting any file at the original path.
+func (s *Service) UndoSingleMove(entry model.WatchActivityEntry) error {
+	if _, err := os.Lstat(entry.TargetPath); err != nil {
+		return fmt.Errorf("moved file not found: %s", filepath.Base(entry.TargetPath))
+	}
+	restoreDir := filepath.Dir(entry.SourcePath)
+	if err := os.MkdirAll(restoreDir, 0o755); err != nil {
+		return fmt.Errorf("failed to restore directory %s: %w", restoreDir, err)
+	}
+	restorePath := entry.SourcePath
+	if _, err := os.Lstat(restorePath); err == nil {
+		restorePath, _ = resolveTargetPath(restoreDir, filepath.Base(entry.SourcePath), map[string]bool{})
+	}
+	if err := os.Rename(entry.TargetPath, restorePath); err != nil {
+		return fmt.Errorf("failed to undo move %s: %w", filepath.Base(entry.TargetPath), err)
+	}
+	cleanupEmptyDirs(entry.CreatedDirs)
+	return nil
+}
+
+func cleanupEmptyDirs(dirs []string) {
+	if len(dirs) == 0 {
+		return
+	}
+	sorted := append([]string{}, dirs...)
+	sort.Slice(sorted, func(i, j int) bool {
+		return len(sorted[i]) > len(sorted[j])
+	})
+	for _, dir := range sorted {
+		entries, err := os.ReadDir(dir)
+		if err == nil && len(entries) == 0 {
+			_ = os.Remove(dir)
+		}
+	}
 }
 
 func pickDestination(name string, isDir, isBundle bool, modTime, now time.Time, strategy, lang string) (string, string) {

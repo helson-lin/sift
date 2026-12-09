@@ -10,6 +10,7 @@ export interface AppConfig {
   whitelist: string[];
   recentFolders: string[];
   rules: RuleConfig;
+  watch: WatchConfig;
 }
 
 export interface CleanupPreview {
@@ -33,6 +34,18 @@ export interface DialogPrompt {
   title?: string;
   message?: string;
   buttonLabel?: string;
+}
+
+export interface DiskVolume {
+  id: string;
+  name: string;
+  path: string;
+  scanTarget: string;
+  isSystem: boolean;
+  totalBytes: number;
+  usedBytes: number;
+  freeBytes: number;
+  usedPct: number;
 }
 
 export interface DuplicateFileItem {
@@ -234,6 +247,21 @@ export interface TrashItemResult {
   error?: string;
 }
 
+export interface TrayLabels {
+  openApp: string;
+  pauseWatch: string;
+  resumeWatch: string;
+  statusWatching: string;
+  statusPaused: string;
+  statusIdle: string;
+  undoLastAuto: string;
+  quitApp: string;
+  notifAutoTitle: string;
+  notifAutoBody: string;
+  notifNotifyTitle: string;
+  notifNotifyBody: string;
+}
+
 export interface TypeSizeItem {
   category: string;
   label: string;
@@ -250,10 +278,62 @@ export interface UndoStatus {
   createdAt?: string;
 }
 
+export interface WatchActivityEntry {
+  id: string;
+  ruleId: string;
+  rootPath: string;
+  mode: string;
+  sourcePath: string;
+  sourceName: string;
+  targetPath?: string;
+  targetRel?: string;
+  createdDirs?: string[];
+  timestamp: string;
+  undone?: boolean;
+}
+
+export interface WatchConfig {
+  configured?: boolean;
+  paused: boolean;
+  closeToTray: boolean;
+  notify: boolean;
+  rules: WatchRule[];
+}
+
+export interface WatchRule {
+  id: string;
+  path: string;
+  enabled: boolean;
+  strategy: string;
+  mode: string;
+  organizeDirs: boolean;
+  includeHidden: boolean;
+  delaySeconds: number;
+}
+
+export interface WatchRuleStatus {
+  ruleId: string;
+  path: string;
+  active: boolean;
+  pendingCount: number;
+  lastError?: string;
+  lastEventAt?: string;
+}
+
+export interface WatchStatusSnapshot {
+  paused: boolean;
+  activeCount: number;
+  openAtLogin: boolean;
+  rules: WatchRuleStatus[];
+  recentActivity: WatchActivityEntry[];
+}
+
 // ---- Services ----
 
 /** Sift is the Go backend service bound to the frontend via MyGo. */
 export const Sift = {
+  /** AddWatchRule validates, saves, and activates a new watched folder rule. */
+  addWatchRule: bind<[WatchRule], AppConfig>("Sift.AddWatchRule", (rule: WatchRule) => [rule]),
   /** AddWhitelist protects a path from being flagged or modified. */
   addWhitelist: bind<[string], AppConfig>("Sift.AddWhitelist", (path: string) => [path]),
   /** ApplyOrganizePlan executes a previewed organization plan (respecting per-file exclusions). */
@@ -262,16 +342,24 @@ export const Sift = {
   cancelScan: bind<[], void>("Sift.CancelScan", () => []),
   /** CancelTask cancels an active Trash or Organize batch operation. */
   cancelTask: bind<[], void>("Sift.CancelTask", () => []),
+  /** ClearWatchActivity clears recorded background watch activity entries. */
+  clearWatchActivity: bind<[], WatchStatusSnapshot>("Sift.ClearWatchActivity", () => []),
   /** GenerateOrganizePlan creates a dry-run preview for organizing top-level files in a folder. */
   generateOrganizePlan: bind<[OrganizeRequest], OrganizePlan>("Sift.GenerateOrganizePlan", (req: OrganizeRequest) => [req]),
   /** GetConfig returns the current whitelist, rules, language, and theme. */
   getConfig: bind<[], AppConfig>("Sift.GetConfig", () => []),
+  /** GetDisks returns mounted fixed/external disk volumes with live space usage. */
+  getDisks: bind<[], DiskVolume[]>("Sift.GetDisks", () => []),
+  /** GetHomeDir returns the current user's cleaned home directory path. */
+  getHomeDir: bind<[], string>("Sift.GetHomeDir", () => []),
   /** GetQuickFolders returns common macOS folders (Downloads, Desktop, Documents, Pictures). */
   getQuickFolders: bind<[], QuickFolder[]>("Sift.GetQuickFolders", () => []),
   /** GetThumbnail generates a tiny 64x64 JPEG data URI for supported image files (cached in memory). */
   getThumbnail: bind<[string], string>("Sift.GetThumbnail", (path: string) => [path]),
   /** GetUndoStatus returns whether the latest organization batch can be undone. */
   getUndoStatus: bind<[], UndoStatus>("Sift.GetUndoStatus", () => []),
+  /** GetWatchStatus returns the live background watcher snapshot and recent activity. */
+  getWatchStatus: bind<[], WatchStatusSnapshot>("Sift.GetWatchStatus", () => []),
   /** MoveToTrash safely moves selected paths to the macOS Trash with live progress & cancellation. */
   moveToTrash: bind<[string[]], TrashBatchResult>("Sift.MoveToTrash", (paths: string[]) => [paths]),
   /** PickFolder opens a native macOS folder chooser sheet and returns the selected path. */
@@ -282,20 +370,34 @@ export const Sift = {
   previewCleanup: bind<[string[]], CleanupPreview>("Sift.PreviewCleanup", (paths: string[]) => [paths]),
   /** QuickLook opens macOS Quick Look preview for the given file. */
   quickLook: bind<[string], void>("Sift.QuickLook", (path: string) => [path]),
+  /** RemoveWatchRule deletes a watched folder rule and stops its watcher. */
+  removeWatchRule: bind<[string], AppConfig>("Sift.RemoveWatchRule", (ruleID: string) => [ruleID]),
   /** RemoveWhitelist removes a path from user whitelist protection. */
   removeWhitelist: bind<[string], AppConfig>("Sift.RemoveWhitelist", (path: string) => [path]),
   /** ResetRules restores default analysis rule thresholds while keeping whitelist & language/theme. */
   resetRules: bind<[], AppConfig>("Sift.ResetRules", () => []),
   /** RevealInFinder reveals the given file or folder in macOS Finder. */
   revealInFinder: bind<[string], void>("Sift.RevealInFinder", (path: string) => [path]),
-  /** SaveConfig persists updated whitelist, rules, language, and theme. */
+  /** SaveConfig persists updated whitelist, rules, watch settings, language, and theme. */
   saveConfig: bind<[AppConfig], AppConfig>("Sift.SaveConfig", (cfg: AppConfig) => [cfg]),
   /** ScanFolder scans a folder, computes sizes/timestamps/duplicates, and scores junk candidates. */
   scanFolder: bind<[ScanRequest], ScanReport>("Sift.ScanFolder", (req: ScanRequest) => [req]),
+  /** ScanSmartCheckup inspects curated system/dev caches plus key user folders in one unified pass. */
+  scanSmartCheckup: bind<[], ScanReport>("Sift.ScanSmartCheckup", () => []),
   /** ScanSystemCaches safely inspects user-level macOS app caches, logs, and developer build caches. */
   scanSystemCaches: bind<[], ScanReport>("Sift.ScanSystemCaches", () => []),
+  /** SetOpenAtLogin updates the OS login autostart setting for Sift. */
+  setOpenAtLogin: bind<[boolean], boolean>("Sift.SetOpenAtLogin", (enabled: boolean) => [enabled]),
+  /** SetTrayLabels updates localized menu bar / tray and notification strings from the frontend. */
+  setTrayLabels: bind<[TrayLabels], void>("Sift.SetTrayLabels", (labels: TrayLabels) => [labels]),
+  /** SetWatchPaused pauses or resumes all background folder watchers. */
+  setWatchPaused: bind<[boolean], AppConfig>("Sift.SetWatchPaused", (paused: boolean) => [paused]),
   /** UndoLastOrganize restores files moved by the latest organization batch. */
   undoLastOrganize: bind<[], OrganizeApplyResult>("Sift.UndoLastOrganize", () => []),
+  /** UndoWatchActivity reverses one automatic move from background watch activity history. */
+  undoWatchActivity: bind<[string], WatchStatusSnapshot>("Sift.UndoWatchActivity", (activityID: string) => [activityID]),
+  /** UpdateWatchRule updates an existing watched folder rule and re-syncs background watchers. */
+  updateWatchRule: bind<[WatchRule], AppConfig>("Sift.UpdateWatchRule", (rule: WatchRule) => [rule]),
 } as const;
 
 // ---- Events ----
@@ -304,8 +406,16 @@ export const Sift = {
 export const events = {
   /** ScanProgressEvent streams live directory scan progress to the frontend. */
   scanProgress: event<ScanProgress>("scanProgress"),
+  /** ScanPartialEvent streams progressive partial scan reports to the frontend during a scan. */
+  scanPartial: event<ScanReport>("scanPartial"),
   /** TaskProgressEvent streams live progress for batch Trash / Organize tasks. */
   taskProgress: event<TaskProgress>("taskProgress"),
   /** FolderDroppedEvent fires when a folder (or file's parent folder) is dropped onto the window. */
   folderDropped: event<string>("folderDropped"),
+  /** WatchStatusEvent streams background folder watcher status snapshots to the frontend. */
+  watchStatus: event<WatchStatusSnapshot>("watchStatus"),
+  /** WatchActivityEvent notifies the frontend when a watcher moves or flags a file. */
+  watchActivity: event<WatchActivityEntry>("watchActivity"),
+  /** WatchOpenFolderEvent asks the frontend to open a watched folder after clicking its notification. */
+  watchOpenFolder: event<string>("watchOpenFolder"),
 } as const;

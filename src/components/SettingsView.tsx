@@ -1,37 +1,100 @@
-import React from "react";
+import React, { useLayoutEffect, useRef } from "react";
 import { ChevronDown, ChevronLeft, Plus, Shield, X } from "lucide-react";
-import type { AppConfig } from "../mygo";
+import type {
+  AppConfig,
+  WatchActivityEntry,
+  WatchRule,
+  WatchStatusSnapshot,
+} from "../mygo";
 import {
   SUPPORTED_LOCALES,
   detectSystemLocale,
   getLocaleNativeName,
   normalizeLangPreference,
+  type Locale,
   type Messages,
 } from "../i18n";
 import { compactHomePath } from "../utils/format";
+import { WatchSettingsSection } from "./settings/WatchSettingsSection";
 import { WindowControls } from "./WindowControls";
 
 interface SettingsViewProps {
   open: boolean;
+  focusSection?: "watch" | null;
   config: AppConfig;
+  watchStatus: WatchStatusSnapshot;
+  locale: Locale;
   onClose: () => void;
   onUpdateConfig: (next: AppConfig, rescan?: boolean) => void;
   onResetRules: () => void;
   onPickWhitelist: () => void;
   onRemoveWhitelist: (path: string) => void;
+  onAddWatchRule: () => void;
+  onUpdateWatchRule: (rule: WatchRule) => void;
+  onRemoveWatchRule: (ruleID: string) => void;
+  onToggleWatchPaused: (paused: boolean) => void;
+  onUndoWatchActivity: (entry: WatchActivityEntry) => void;
+  onClearWatchActivity: () => void;
+  onSetOpenAtLogin: (enabled: boolean) => void;
   t: Messages;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   open,
+  focusSection,
   config,
+  watchStatus,
+  locale,
   onClose,
   onUpdateConfig,
   onResetRules,
   onPickWhitelist,
   onRemoveWhitelist,
+  onAddWatchRule,
+  onUpdateWatchRule,
+  onRemoveWatchRule,
+  onToggleWatchPaused,
+  onUndoWatchActivity,
+  onClearWatchActivity,
+  onSetOpenAtLogin,
   t,
 }) => {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const wasOpenRef = useRef(false);
+
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    if (!open || !container) {
+      wasOpenRef.current = false;
+      return;
+    }
+
+    const justOpened = !wasOpenRef.current;
+    wasOpenRef.current = true;
+
+    if (focusSection === "watch") {
+      const target = container.querySelector<HTMLElement>("#sift-watch-section");
+      if (!target) return;
+      const topPadding = parseFloat(window.getComputedStyle(container).paddingTop) || 12;
+      const top = Math.max(
+        0,
+        target.getBoundingClientRect().top -
+          container.getBoundingClientRect().top +
+          container.scrollTop -
+          topPadding,
+      );
+      if (justOpened) {
+        container.scrollTop = top;
+      } else {
+        container.scrollTo({ top, behavior: "smooth" });
+      }
+      return;
+    }
+
+    if (justOpened) {
+      container.scrollTop = 0;
+    }
+  }, [open, focusSection]);
   const updateRule = <K extends keyof AppConfig["rules"]>(
     key: K,
     val: AppConfig["rules"][K],
@@ -61,41 +124,54 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   ];
 
   return (
-    <div
-      className={`d-screen d-screen-settings ${open ? "open" : ""}`}
-      aria-hidden={!open}
-      inert={!open}
-    >
-      {/* Integrated Native macOS Header: Ghost Back Icon + Dead-Center Title + Subtle Reset */}
-      <header className="d-topbar relative">
-        <button
-          type="button"
-          className="d-btn d-btn-ghost icon-only"
-          onClick={onClose}
-          title={t.back}
-          aria-label={t.back}
-        >
-          <ChevronLeft size={16} strokeWidth={2} />
-        </button>
+    <>
+      <div
+        className={`d-settings-scrim ${open ? "open" : ""}`}
+        aria-hidden="true"
+        onClick={onClose}
+      />
 
-        <span
-          className="pointer-events-none absolute left-1/2 -translate-x-1/2 text-[13px] font-semibold tracking-[-0.01em]"
-          style={{ color: "var(--ink-1)" }}
-        >
-          {t.settingsTitle}
-        </span>
+      <div
+        className={`d-screen d-screen-settings ${open ? "open" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.settingsTitle}
+        aria-hidden={!open}
+        inert={!open}
+      >
+        {/* Integrated Native Header: Narrow Push-Slide Back / Wide Drawer Close + Title + Reset */}
+        <header className="d-topbar relative">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              className="d-btn d-btn-ghost icon-only shrink-0"
+              onClick={onClose}
+              title={t.back}
+              aria-label={t.back}
+            >
+              <ChevronLeft size={16} strokeWidth={2} className="min-[780px]:hidden" />
+              <X size={15} strokeWidth={2} className="hidden min-[780px]:block" />
+            </button>
 
-        <div className="flex items-center gap-1">
-          <button type="button" className="d-btn d-btn-ghost" onClick={onResetRules}>
-            {t.reset}
-          </button>
-          <WindowControls t={t} />
-        </div>
-      </header>
+            <span
+              className="pointer-events-none absolute left-1/2 -translate-x-1/2 min-[780px]:static min-[780px]:translate-x-0 text-[13px] font-semibold tracking-[-0.01em] truncate"
+              style={{ color: "var(--ink-1)" }}
+            >
+              {t.settingsTitle}
+            </span>
+          </div>
 
-      {/* Body */}
-      <div className="d-scroll flex-1 p-3 min-[780px]:px-6 min-[780px]:py-5">
-        <div className="w-full max-w-[560px] mx-auto flex flex-col gap-3.5">
+          <div className="flex items-center gap-1 shrink-0">
+            <button type="button" className="d-btn d-btn-ghost" onClick={onResetRules}>
+              {t.reset}
+            </button>
+            <WindowControls t={t} />
+          </div>
+        </header>
+
+        {/* Body */}
+        <div ref={scrollRef} className="d-scroll flex-1 p-3 min-[780px]:px-4 min-[780px]:py-4">
+          <div className="w-full max-w-[480px] mx-auto flex flex-col gap-3.5">
         {/* General & Safety */}
         <section>
           <div
@@ -191,6 +267,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
         </section>
+
+        {/* Background Auto-Organize */}
+        <WatchSettingsSection
+          config={config}
+          watchStatus={watchStatus}
+          locale={locale}
+          onUpdateConfig={onUpdateConfig}
+          onAddRule={onAddWatchRule}
+          onUpdateRule={onUpdateWatchRule}
+          onRemoveRule={onRemoveWatchRule}
+          onTogglePaused={onToggleWatchPaused}
+          onUndoActivity={onUndoWatchActivity}
+          onClearActivity={onClearWatchActivity}
+          onSetOpenAtLogin={onSetOpenAtLogin}
+          t={t}
+        />
 
         {/* Analysis Rules */}
         <section>
@@ -343,13 +435,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Footer */}
       <footer
-        className="h-[56px] px-3 min-[780px]:px-6 flex items-center shrink-0"
+        className="h-[56px] px-3 min-[780px]:px-4 flex items-center shrink-0"
         style={{
           borderTop: "1px solid var(--line-subtle)",
           background: "var(--surface)",
         }}
       >
-        <div className="w-full max-w-[560px] mx-auto flex items-center justify-between gap-2">
+        <div className="w-full max-w-[480px] mx-auto flex items-center justify-between gap-2">
           <span className="text-[11px] truncate" style={{ color: "var(--ink-3)" }}>
             {t.settingsSavedNote}
           </span>
@@ -359,5 +451,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </footer>
     </div>
+    </>
   );
 };

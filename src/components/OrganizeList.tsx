@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, ChevronRight, ExternalLink, Eye, Folder, Minus, RotateCcw } from "lucide-react";
+import { Check, ChevronRight, Folder, Minus, RotateCcw } from "lucide-react";
 import type { OrganizeAction, OrganizePlan, UndoStatus } from "../mygo";
 import type { Messages } from "../i18n";
 import { folderBaseName, formatBytes } from "../utils/format";
-import { isWindowsPlatform } from "./WindowControls";
+import { CompletionEmptyState } from "./shared/EmptyState";
+import { FileActionButtons } from "./shared/FileActionButtons";
 
 interface OrganizeListProps {
   plan: OrganizePlan | null;
@@ -109,26 +110,12 @@ export const OrganizeList: React.FC<OrganizeListProps> = ({
           …
         </div>
       ) : !plan || plan.groups.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center text-center px-5 py-7 gap-2">
-          <div
-            className="w-11 h-11 rounded-full inline-flex items-center justify-center"
-            style={{ background: "var(--emerald-soft)", color: "var(--emerald)" }}
-          >
-            <Check size={20} strokeWidth={2.2} />
-          </div>
-          <div
-            className="text-[15px] font-semibold tracking-[-0.015em]"
-            style={{ color: "var(--ink-1)" }}
-          >
-            {t.orgEmptyTitle}
-          </div>
-          <div
-            className="text-[12px] leading-relaxed max-w-[250px]"
-            style={{ color: "var(--ink-2)" }}
-          >
-            {t.orgEmptySub(plan?.skippedCount ?? 0)}
-          </div>
-        </div>
+        <CompletionEmptyState
+          title={t.orgEmptyTitle}
+          subtitle={t.orgEmptySub(plan?.skippedCount ?? 0)}
+          compactGap
+          subtitleMaxWidthClass="max-w-[250px]"
+        />
       ) : (
         plan.groups.map((grp) => {
           const folderActions = actionsByFolder.get(grp.folderName) ?? [];
@@ -285,34 +272,14 @@ export const OrganizeList: React.FC<OrganizeListProps> = ({
                             </div>
 
                             <span className="inline-flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
-                              <button
-                                type="button"
+                              <FileActionButtons
+                                compact
                                 tabIndex={exp ? 0 : -1}
-                                aria-label={`${t.quickLook}: ${act.sourceName}`}
-                                title={t.quickLook}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onQuickLook(act.sourcePath);
-                                }}
-                                className="w-5 h-5 rounded-[5px] inline-flex items-center justify-center border-none bg-transparent hover:bg-[var(--surface-muted)] cursor-pointer"
-                                style={{ color: "var(--ink-2)" }}
-                              >
-                                <Eye size={11.5} strokeWidth={1.85} />
-                              </button>
-                              <button
-                                type="button"
-                                tabIndex={exp ? 0 : -1}
-                                aria-label={`${isWindowsPlatform() ? t.explorer : t.finder}: ${act.sourceName}`}
-                                title={isWindowsPlatform() ? t.explorer : t.finder}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onRevealInFinder(act.sourcePath);
-                                }}
-                                className="w-5 h-5 rounded-[5px] inline-flex items-center justify-center border-none bg-transparent hover:bg-[var(--surface-muted)] cursor-pointer"
-                                style={{ color: "var(--ink-2)" }}
-                              >
-                                <ExternalLink size={11.5} strokeWidth={1.85} />
-                              </button>
+                                itemName={act.sourceName}
+                                onQuickLook={() => onQuickLook(act.sourcePath)}
+                                onReveal={() => onRevealInFinder(act.sourcePath)}
+                                t={t}
+                              />
                             </span>
 
                             <span
