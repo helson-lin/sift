@@ -28,6 +28,10 @@
 
 Sift combina un motor de sistema de archivos en Go con una interfaz en React dentro de una ventana nativa de [MyGo](https://github.com/egoist/mygo). Analiza todo en local, muestra qué ocupa espacio, recomienda limpiezas conservadoras, ofrece organización automática en segundo plano y previsualiza cualquier cambio antes de aplicarlo.
 
+<p align="center">
+  <img src="assets/demo.gif" width="420" alt="Demostración de Sift">
+</p>
+
 ## Descarga e instalación
 
 Los paquetes precompilados para **macOS**, **Windows** y **Linux** se publican automáticamente en [GitHub Releases](https://github.com/helson-lin/sift/releases):

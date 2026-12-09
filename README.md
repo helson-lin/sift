@@ -28,6 +28,10 @@
 
 Sift combines a Go filesystem engine with a React interface inside a native [MyGo](https://github.com/egoist/mygo) window. It scans locally, explains what occupies space, recommends conservative cleanup candidates, optionally watches folders for background auto-organization, and previews every mutating operation before it runs.
 
+<p align="center">
+  <img src="docs/assets/demo.gif" width="420" alt="Sift demo">
+</p>
+
 ## Download & Installation
 
 Prebuilt packages for **macOS**, **Windows**, and **Linux** are published automatically on [GitHub Releases](https://github.com/helson-lin/sift/releases):

@@ -28,6 +28,10 @@
 
 Sift はネイティブの [MyGo](https://github.com/egoist/mygo) ウィンドウ上で Go 製ファイルシステムエンジンと React UI を統合しています。すべてのスキャンをローカルで実行し、容量の内訳を可視化し、安全なクリーンアップ候補を提案し、バックグラウンド自動整理や変更前のプレビュー確認を提供します。
 
+<p align="center">
+  <img src="assets/demo.gif" width="420" alt="Sift デモ">
+</p>
+
 ## ダウンロードとインストール
 
 **macOS**・**Windows**・**Linux** 向けのビルド済みパッケージは [GitHub Releases](https://github.com/helson-lin/sift/releases) で自動公開されます。

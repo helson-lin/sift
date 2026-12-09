@@ -28,6 +28,10 @@
 
 Sift 在原生的 [MyGo](https://github.com/egoist/mygo) 窗口中结合了 Go 文件系统引擎与 React 界面。全部扫描均在本地完成，清晰呈现空间占用，保守推荐可清理项，支持可选的后台目录自动整理，并在执行任何变更前提供完整预览。
 
+<p align="center">
+  <img src="assets/demo.gif" width="420" alt="Sift 演示">
+</p>
+
 ## 下载与安装
 
 针对 **macOS**、**Windows** 和 **Linux** 的预编译安装包会通过 [GitHub Releases](https://github.com/helson-lin/sift/releases) 自动发布：

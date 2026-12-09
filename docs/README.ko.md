@@ -28,6 +28,10 @@
 
 Sift는 네이티브 [MyGo](https://github.com/egoist/mygo) 창 안에서 Go 파일시스템 엔진과 React 인터페이스를 결합합니다. 모든 스캔을 로컬에서 수행하여 공간 점유 현황을 설명하고, 보수적인 정리 대상을 추천하며, 백그라운드 자동 정리 및 모든 변경 작업의 사전 미리보기를 제공합니다.
 
+<p align="center">
+  <img src="assets/demo.gif" width="420" alt="Sift 데모">
+</p>
+
 ## 다운로드 및 설치
 
 **macOS**, **Windows**, **Linux**용 사전 빌드 패키지는 [GitHub Releases](https://github.com/helson-lin/sift/releases)에서 자동으로 배포됩니다.

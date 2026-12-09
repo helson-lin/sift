@@ -28,6 +28,10 @@
 
 Sift kombiniert eine Go-Dateisystem-Engine mit einer React-Oberfläche in einem nativen [MyGo](https://github.com/egoist/mygo)-Fenster. Alle Scans laufen lokal ab, erklären die Speicherbelegung, empfehlen konservative Bereinigungskandidaten, überwachen optional Ordner für automatische Hintergrundorganisation und zeigen vor jeder Änderung eine vollständige Vorschau an.
 
+<p align="center">
+  <img src="assets/demo.gif" width="420" alt="Sift-Demo">
+</p>
+
 ## Download & Installation
 
 Vorgefertigte Pakete für **macOS**, **Windows** und **Linux** werden automatisch unter [GitHub Releases](https://github.com/helson-lin/sift/releases) veröffentlicht:
