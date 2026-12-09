@@ -5,7 +5,14 @@
 <h1 align="center">Sift</h1>
 
 <p align="center">
-  사용자 파일을 영구 삭제하지 않고 폴더를 파악·정리·분류할 수 있는 컴팩트한 네이티브 macOS 유틸리티.
+  macOS, Windows, Linux를 지원하는 작고 네이티브한 폴더 분석·정리·정돈 유틸리티입니다. 사용자 파일을 영구 삭제하지 않고 안전하게 관리합니다.
+</p>
+
+<p align="center">
+  <a href="https://github.com/helson-lin/sift/actions/workflows/ci.yml"><img src="https://github.com/helson-lin/sift/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/helson-lin/sift/actions/workflows/release.yml"><img src="https://github.com/helson-lin/sift/actions/workflows/release.yml/badge.svg" alt="Release"></a>
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="Platforms: macOS, Windows, Linux">
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
 </p>
 
 <p align="center">
@@ -19,57 +26,68 @@
   <a href="README.es.md">Español</a>
 </p>
 
-Sift는 네이티브 [MyGo](https://github.com/egoist/mygo) 창 안에서 Go 파일시스템 엔진과 React 인터페이스를 결합합니다. 모든 스캔은 로컬에서 실행되며, 용량 구성을 명확히 보여 주고, 보수적인 정리 후보를 제안하며, 변경을 수반하는 모든 작업을 실행 전에 미리보기로 확인합니다.
+Sift는 네이티브 [MyGo](https://github.com/egoist/mygo) 창 안에서 Go 파일시스템 엔진과 React 인터페이스를 결합합니다. 모든 스캔을 로컬에서 수행하여 공간 점유 현황을 설명하고, 보수적인 정리 대상을 추천하며, 백그라운드 자동 정리 및 모든 변경 작업의 사전 미리보기를 제공합니다.
+
+## 다운로드 및 설치
+
+**macOS**, **Windows**, **Linux**용 사전 빌드 패키지는 [GitHub Releases](https://github.com/helson-lin/sift/releases)에서 자동으로 배포됩니다.
+
+| 플랫폼 | 아키텍처 | 패키지 형식 |
+|---|---|---|
+| **macOS** | Universal (`arm64` + `amd64`) | `sift-<version>.dmg` |
+| **Windows** | `amd64`, `arm64` | `sift-setup-<version>-<arch>.exe` (NSIS 설치 관리자), `sift-<version>-windows-<arch>-portable.zip` (포터블) |
+| **Linux** | `amd64`, `arm64` | `.deb`, `.rpm`, `.tar.gz` (`install.sh` 포함) |
+
+> **Linux 런타임 안내:** `.deb` 및 `.rpm` 패키지는 GTK 및 WebKitGTK 의존성을 자동으로 선언합니다. `.tar.gz` 압축 파일을 직접 실행하는 경우 시스템에 GTK 3 및 WebKitGTK(`webkit2gtk-4.1`)가 설치되어 있어야 합니다.
 
 ## 주요 기능
 
-- **폴더 개요** — 파일 및 디렉터리 수, 전체 용량, 유형별 분포, 직속 하위 항목 크기, 휴면 히트맵을 제공합니다.
-- **보수적인 정리 추천** — 설치 파일, 오래된 파일, 스크린샷, 임시 파일, 빈 폴더, 빌드 산출물을 `safe`(안전) 또는 `review`(확인 필요)로 분류합니다.
-- **중복 파일 탐지** — 크기 그룹화, 샘플링 해시, 전체 SHA-256 검증을 결합해 불필요한 디스크 읽기를 줄이면서 동일한 파일을 정확히 찾아냅니다.
-- **대용량 파일 탐색** — 선택한 폴더에서 보호되지 않은 가장 큰 파일들을 한눈에 보여 줍니다.
-- **macOS 캐시 정리** — Apple 핵심 경로를 제외한 선별된 사용자 캐시, 로그, 개발 빌드/패키지 캐시를 점검합니다.
-- **휴지통 전용 삭제** — 선택한 항목은 미리보기 검증 후 macOS 휴지통 API로만 이동하며, 영구 삭제하지 않습니다.
-- **폴더 분류 정리** — 유형별(`by_type`), 연월별(`by_date`), 혼합(`hybrid`) 전략 미리보기를 제공하며, 개별 파일 제외, 충돌 방지 이름 변경, 실행 취소(Undo)를 지원합니다.
-- **네이티브 편의 기능** — 드래그 앤 드롭, 네이티브 폴더 선택기, Finder에서 보기, 훑어보기(Quick Look), 실시간 진행률 및 작업 취소.
-- **개인화 설정** — 시스템/라이트/다크 테마, 분석 기준값 조정, 숨김 파일 포함 여부, 영구 보호 목록(화이트리스트).
-- **8개 언어 지원** — 영어, 중국어(간체), 중국어(번체), 일본어, 한국어, 독일어, 프랑스어, 스페인어 및 시스템 언어 자동 감지.
+- **디스크 우선 홈 및 스마트 점검** — 마운트된 볼륨 용량 카드, 원클릭 스마트 점검(엄선된 캐시 + 주요 사용자 폴더), 홈 디렉터리 전체 스캔(`~`), 빠른 폴더 및 최근 기록을 제공합니다.
+- **폴더 개요 및 휴면 히트맵** — 파일/폴더 수, 전체 크기, 유형별 분포, 하위 항목 용량, 6개월/1년 단위 인터랙티브 휴면 히트맵을 제공합니다.
+- **보수적인 정리 추천** — 설치 파일, 오래된 파일, 스크린샷, 임시 파일, 빈 폴더, 빌드 산출물을 `safe`와 `review` 등급으로 분류합니다.
+- **중복 파일 탐지** — 크기 그룹화, 샘플 해싱, 전체 SHA-256 검증을 통해 불필요한 디스크 읽기를 줄이면서 동일한 파일을 정확히 찾아냅니다.
+- **대용량 파일 탐색** — 선택한 범위에서 보호되지 않은 가장 큰 파일들을 표시합니다.
+- **플랫폼별 빠른 정리** — macOS에서는 Apple 핵심 경로를 제외한 사용자/개발자 캐시 스캔을, Windows에서는 C 드라이브 빠른 정리를 지원합니다.
+- **휴지통 전용 정리** — 선택한 항목은 백엔드 검증 미리보기를 거친 뒤 OS 기본 휴지통 API로만 이동하며 절대 영구 삭제하지 않습니다.
+- **폴더 정리 및 실행 취소** — 유형별(`by_type`), 날짜별(`by_date`), 혼합(`hybrid`) 전략 미리보기, 하위 폴더 포함 옵션, 개별 파일 제외, 충돌 방지 이름 변경 및 영구적인 실행 취소를 지원합니다.
+- **백그라운드 자동 정리 및 트레이** — 폴더별 선택적 감시 규칙(`auto`/`notify` 모드), 임시 다운로드 필터링, 파일 쓰기 안정성 검사, 메뉴 막대/시스템 트레이 제어, 데스크톱 알림, 개별 항목 실행 취소 기록을 제공합니다.
+- **반응형 와이드스크린 UI** — `400 px` 최소 창부터 `≥ 780 px` 우측 도킹 설정 서랍 및 2열 와이드 작업 공간까지 자연스럽게 확장됩니다.
+- **8개 언어 및 테마** — 영어, 중국어(간체/번체), 일본어, 한국어, 독일어, 프랑스어, 스페인어와 시스템/라이트/다크 테마, 영구 화이트리스트를 지원합니다.
 
 ## 안전 모델
 
-Sift는 실제 사용자 파일을 다루므로, 안전성은 마지막에 덧붙인 확인 창이 아니라 아키텍처 자체의 일부로 설계되어 있습니다.
+Sift는 실제 사용자 파일을 다루므로, 안전성은 마지막 확인 창이 아니라 아키텍처 자체에 내장되어 있습니다.
 
-1. **스캔은 엄격히 읽기 전용입니다.** 폴더 스캔과 내장 캐시 점검은 파일시스템을 절대 수정하지 않습니다.
-2. **자동 선택은 보수적입니다.** `safe`로 분류된 후보만 자동 선택되며, `review` 항목은 항상 사용자의 명시적 선택이 필요합니다.
-3. **보호 경로를 중앙에서 필터링합니다.** 시스템 영역, 자격 증명 디렉터리, 사용자 홈 루트, 사용자 보호 목록 경로는 추천과 변경 모두에서 제외됩니다.
-4. **정리는 휴지통만 사용합니다.** 프로덕션 정리는 `mygo.Shell.TrashItem`만 호출하며 영구 삭제 API를 사용하지 않습니다.
-5. **보호 여부를 이중 검증합니다.** 정리와 분류 모두 미리보기 시점과 실제 변경 직전에 경로를 각각 검증합니다.
-6. **분류는 되돌릴 수 있습니다.** 실행 전 드라이런 계획을 생성하고, 덮어쓰기를 방지하며, 성공한 이동 내역을 기록해 최근 실행 취소 이력을 유지합니다.
-7. **심볼릭 링크를 따라가지 않습니다.** 스캔과 분류 과정에서 링크 디렉터리 순회 및 경로 이탈을 차단합니다.
+1. **스캔은 엄격히 읽기 전용입니다.** 폴더 스캔, 스마트 점검, 캐시 스캔은 파일시스템을 수정하지 않습니다.
+2. **자동 선택은 보수적입니다.** `safe`로 분류된 항목만 자동 선택되며 `review` 항목은 항상 사용자의 명시적 선택이 필요합니다.
+3. **보호 경로를 중앙에서 필터링합니다.** 시스템 경로, 자격 증명 디렉터리, 사용자 홈 루트, 화이트리스트 경로는 추천과 변경 작업에서 제외됩니다.
+4. **OS 휴지통만 사용합니다.** 프로덕션 정리는 `mygo.Shell.TrashItem`을 호출하며 영구 삭제 API를 사용하지 않습니다.
+5. **보호 규칙을 이중 검증합니다.** 정리, 수동 정리, 백그라운드 자동 정리 모두 미리보기와 실제 실행 직전에 보호 상태를 다시 검증합니다.
+6. **정리는 되돌릴 수 있습니다.** 수동 배치와 백그라운드 자동 정리는 덮어쓰기를 방지하고 성공한 이동 내역을 별도 히스토리에 저장합니다.
+7. **심볼릭 링크를 따라가지 않습니다.** 스캔과 정리 모두 심볼릭 링크 순환 및 경로 이탈을 방지합니다.
 
-모든 분석은 로컬 앱에서 수행되며, 이 저장소에는 원격 분석 서비스나 계정 시스템이 없습니다.
+모든 분석은 로컬에서만 수행되며 원격 분석 서버나 계정 시스템이 없습니다.
 
-## 사용 흐름
+## 동작 방식
 
 ### 1. 선택 및 스캔
 
-창에 폴더를 드롭하거나, 네이티브 선택기로 지정하거나, 다운로드·데스크톱 같은 빠른 바로가기를 선택하거나, macOS 캐시 점검을 시작합니다. Sift는 진행률을 실시간 스트리밍하면서 메타데이터, 디렉터리 크기, 분류 및 중복 근거를 수집합니다.
+홈의 디스크 카드나 **스마트 점검**으로 시작하거나 폴더를 창에 드롭 또는 헤더 메뉴에서 선택하세요. 파일 메타데이터, 폴더 크기, 분류 및 중복 근거를 스트리밍으로 수집합니다.
 
 ### 2. 검토 및 정리
 
-추천 항목을 필터링하고 대용량 파일·중복 그룹을 살펴보며, 필요 시 훑어보기로 확인한 뒤 대상을 선택합니다. 검토 서랍에서는 차단된 항목을 포함해 백엔드에서 검증된 정리 미리보기를 확인한 뒤 휴지통으로 이동할 수 있습니다.
+추천 항목을 필터링하고 대용량 파일과 중복 그룹을 확인한 뒤(macOS에서는 `Space`로 Quick Look 가능) 대상을 고르세요. 검토 서랍에는 보호로 차단된 항목을 포함한 백엔드 검증 미리보기가 표시됩니다.
 
-### 3. 분류 및 실행 취소
+### 3. 정리, 백그라운드 감시 및 실행 취소
 
-분류 모드로 전환해 `by_type`, `by_date`, `hybrid` 중 하나를 고르고 생성된 대상 폴더 트리를 검토합니다. 그대로 둘 파일의 체크를 해제한 뒤 적용할 수 있으며, 결과가 마음에 들지 않으면 저장된 실행 취소 기능으로 복원할 수 있습니다.
+**정리** 탭에서 `by_type`, `by_date`, `hybrid` 중 하나를 선택해 대상 트리를 미리 보고 적용합니다. 다운로드 같은 폴더에는 **설정 → 백그라운드 자동 정리**에서 규칙을 추가해 새로 들어오는 파일이 안정화된 뒤 자동 정리되도록 할 수 있습니다.
 
-## 요구 사항
+## 소스에서 빌드하기 위한 요구사항
 
-- macOS
-- [`go.mod`](../go.mod)에 명시된 [Go](https://go.dev/) 버전
+- **OS:** macOS, Windows 또는 Linux
+- [`go.mod`](../go.mod)에 선언된 [Go](https://go.dev/) 버전
 - [Bun](https://bun.sh/)
-- MyGo에 필요한 네이티브 macOS 개발 도구
-
-Sift는 macOS에 초점을 맞추어 설계되었습니다. 저장소에 MyGo가 생성한 iOS 및 Android 개발 스크립트가 포함되어 있지만, Finder·훑어보기·휴지통·캐시 탐색·경로 보호 규칙은 macOS 전용이므로 모바일 플랫폼은 지원 대상이 아닙니다.
+- [MyGo](https://github.com/egoist/mygo) 플랫폼별 네이티브 요구사항 (macOS: Xcode Command Line Tools, Windows: WebView2 런타임, Linux: GTK 3 및 WebKitGTK 개발 헤더, Windows 외 환경에서 Windows 설치 파일 빌드 시 NSIS `makensis`)
 
 ## 개발
 
@@ -86,82 +104,80 @@ Vite 핫 리로드와 함께 네이티브 앱 실행:
 bun run dev
 ```
 
-프론트엔드 개발 서버는 `http://localhost:5173`을 사용합니다. 프론트엔드만 단독 실행하려면:
+프론트엔드 개발 서버는 `http://localhost:5173`에서 실행됩니다. 프론트엔드만 실행하려면:
 
 ```bash
 bun run dev:web
 ```
 
-MyGo 셸 없이 프론트엔드만 실행할 경우 네이티브 메서드와 이벤트는 사용할 수 없습니다.
+MyGo 네이티브 셸 없이 프론트엔드만 실행하면 네이티브 메서드와 이벤트를 사용할 수 없습니다.
 
-### 자주 쓰는 명령어
+### 주요 명령어
 
 | 작업 | 명령어 |
 |---|---|
-| Vite HMR 포함 네이티브 앱 실행 | `bun run dev` |
-| 프론트엔드 단독 실행 | `bun run dev:web` |
+| Vite HMR 네이티브 앱 실행 | `bun run dev` |
+| 단독 프론트엔드 실행 | `bun run dev:web` |
 | TypeScript 타입 검사 | `bun run typecheck` |
 | 프론트엔드 프로덕션 빌드 | `bun run build:web` |
 | Go→TypeScript 바인딩 재생성 | `GOFLAGS=-buildvcs=false bun run generate` |
 | 백엔드 테스트 | `CGO_ENABLED=0 go test -buildvcs=false ./...` |
 | Go 컴파일 확인 | `go build -buildvcs=false ./...` |
-| 네이티브 앱 빌드 | `bun run build` |
+| 현재 플랫폼 빌드 | `bun run build` |
+| macOS Universal `.dmg` 빌드 | `bun run build:mac` |
+| Windows `amd64` 패키지 빌드 | `bun run build:win` |
+| Linux `amd64` 패키지 빌드 | `bun run build:linux` |
 
-`bun run build`는 `mygo build`를 호출하며 빌드 산출물은 `build/` 디렉터리에 생성됩니다. 패키징 세부 사항은 설치된 MyGo CLI 및 대상 플랫폼에 따라 달라집니다.
+`mygo build` 결과물은 `build/` 디렉터리에 생성됩니다.
+
+## CI/CD 및 릴리스
+
+- **CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))**: `main` 브랜치 푸시 및 PR 시 자동 실행됩니다. `verify` 작업에서 프론트엔드 빌드, Go 테스트, `src/mygo.ts` 바인딩 동기화 검사, `darwin`/`windows`/`linux`(`amd64`, `arm64`) 크로스 컴파일을 검증하고, `build` 매트릭스가 `macos-latest`(`darwin/universal`), `windows-latest`(`windows/amd64,windows/arm64`), `ubuntu-latest`(`linux/amd64,linux/arm64`)에서 네이티브 패키지를 빌드해 업로드합니다.
+- **자동 릴리스 ([`.github/workflows/release.yml`](../.github/workflows/release.yml))**: `v*` 태그 푸시(예: `git tag v0.2.0 && git push origin v0.2.0`) 또는 `workflow_dispatch` 시 실행됩니다. 버전이 지정된 macOS `.dmg`, Windows NSIS `.exe` + 포터블 `.zip`, Linux `.deb`/`.rpm`/`.tar.gz`와 `SHA256SUMS.txt`를 생성해 GitHub Releases에 게시합니다.
 
 ## 아키텍처
 
 ```text
-main.go / thumb.go          MyGo 수명 주기, 네이티브 브리지, 이벤트, 대화상자, 썸네일 API
-internal/model              Go-프론트엔드 공유 요청/응답/이벤트 계약
-internal/config             영구 설정 및 보호 경로 매처
-internal/scanner            동시 읽기 전용 스캔, 캐시 스캔, 해싱, 분류
-internal/analyzer           정리 점수 계산 및 보고서 생성
-internal/cleaner            미리보기 검증 및 주입형 macOS 휴지통 어댑터
-internal/organizer          드라이런 계획, 적용, 충돌 방지 이름 변경, 영구 실행 취소
-src/App.tsx                 프론트엔드 워크플로 및 상태 오케스트레이션
-src/components              스캔, 정리, 분류, 푸터, 설정 뷰 컴포넌트
-src/i18n                    엄격한 메시지 계약 및 8개 언어 완전 번역
-src/index.css               라이트/다크 토큰 및 공통 컨트롤 스타일
-src/mygo.ts                 자동 생성 네이티브 바인딩
+main.go / tray.go / thumb.go  MyGo 수명 주기, 네이티브 브리지, 트레이/알림, 썸네일 API
+window_windows.go / _other.go OS별 프레임리스/제목 표시줄 창 설정
+internal/model                Go↔프론트엔드 공유 요청/응답/이벤트 계약
+internal/config               영구 설정 및 보호 경로 매처
+internal/scanner              병렬 읽기 전용 스캔, 캐시, 스마트 점검, 볼륨 목록, 해싱
+internal/analyzer             정리 점수 산정, 리포트 생성, 스마트 점검 오케스트레이터
+internal/cleaner              미리보기 검증 및 OS 휴지통 어댑터
+internal/organizer            드라이런 계획, 적용, 충돌 안전 이름 변경, 영구 실행 취소
+internal/watcher              UI 독립적인 백그라운드 폴더 감시 엔진 및 안정성 검사
+src/App.tsx                   루트 워크플로 및 상태 오케스트레이션
+src/hooks                     스캔, 정리, 정돈, 감시, 토스트 훅
+src/components                온보딩, 작업 공간, 정리/정돈 목록, 푸터, 설정 UI
+src/i18n                      엄격한 메시지 계약 및 8개 언어 번역
+src/index.css                 라이트/다크 토큰, 반응형 레이아웃, 공용 컨트롤 스타일
+src/mygo.ts                   자동 생성된 네이티브 바인딩 (직접 수정 금지)
 ```
-
-주요 스캔 경로:
-
-```text
-React UI → 자동 생성 MyGo 바인딩 → Sift 서비스 → scanner → analyzer → ScanReport
-```
-
-정리와 분류는 실행 시점의 최신 파일시스템 및 보호 상태를 다시 검증할 수 있도록 미리보기/적용 인터페이스를 분리합니다.
 
 ### 자동 생성 바인딩
 
-`src/mygo.ts`를 직접 수정하지 마세요. 노출된 `Sift` 바인딩 메서드, 이벤트 선언/타입 또는 `internal/model/types.go`의 공유 모델이 변경되면 반드시 재생성하세요:
+`src/mygo.ts`를 수동으로 편집하지 마세요. 노출된 `Sift` 메서드, 이벤트 선언 또는 `internal/model/types.go`의 공유 모델을 변경한 경우 반드시 재생성하세요.
 
 ```bash
 GOFLAGS=-buildvcs=false bun run generate
 ```
 
-재생성된 바인딩은 Go 소스 변경과 함께 커밋하고 백엔드·프론트엔드 검사를 모두 실행하세요.
+재생성된 바인딩을 Go 소스 변경과 함께 커밋하고 백엔드·프론트엔드 검사를 모두 실행하세요.
 
 ## 설정 및 로컬 데이터
 
-Sift는 MyGo 사용자 데이터 디렉터리에 데이터를 저장하며 기본 폴백 경로는 다음과 같습니다:
+Sift는 MyGo 사용자 데이터 디렉터리(macOS 폴백: `~/Library/Application Support/Sift`)에 데이터를 저장합니다.
 
-```text
-~/Library/Application Support/Sift
-```
+- `config.json` — 언어, 테마, 화이트리스트, 분석 임계값, 감시 규칙.
+- `organize_history.json` — 최근 수동 정리 배치 기록(최대 20개)으로 실행 취소에 사용.
+- `auto_organize_history.json` — 최근 백그라운드 자동 정리 이동 기록(최대 100개)으로 개별 실행 취소에 사용.
 
-포함되는 파일:
-
-- `config.json` — 언어, 테마, 보호 목록 및 분석 규칙.
-- `organize_history.json` — 실행 취소에 사용되는 최근 분류 성공 이력.
-
-빌드 결과물은 `dist/`, `build/`, `.mygo/`에 생성되며 소스 코드가 아닙니다.
+`dist/`, `build/`, `.mygo/`는 생성된 빌드 산출물이며 소스 파일이 아닙니다.
 
 ## 검증
 
-계층 간 변경 시 전체 점검 명령어:
+레이어 간 변경 후 전체 검증을 실행하세요:
 
 ```bash
 bun run build:web
@@ -169,10 +185,8 @@ CGO_ENABLED=0 go test -buildvcs=false ./...
 go build -buildvcs=false ./...
 ```
 
-네이티브 인터페이스가 변경되었다면 바인딩 재생성을 먼저 수행하세요. UI 변경 사항은 실제 네이티브 창의 최소 너비 400 px, 라이트/다크 테마, 키보드 내비게이션에서도 함께 확인해야 합니다.
-
-현재 저장소에는 프론트엔드 테스트 러너가 없습니다. 백엔드 자동화 테스트는 일반 스캔/분석, 경로 보호, 중복 탐지, 모의 휴지통, 분류 및 실행 취소를 다루는 통합 테스트로 구성되어 있으며, 네이티브 창 연동·캐시 대상·이벤트·취소·썸네일·시각적 동작은 별도 확인이 필요합니다.
+네이티브 인터페이스가 변경되었다면 바인딩 재생성을 먼저 실행하세요. UI 변경 사항은 실제 네이티브 창에서 `400 px` 최소 너비, 와이드 중단점(`780 px` / `900 px`), 라이트/다크 테마 및 키보드 탐색으로 함께 확인해야 합니다.
 
 ## 기여하기
 
-변경 전에 [`AGENTS.md`](../AGENTS.md)를 먼저 읽어 주세요. 안전 불변 조건, 자동 생성 코드 규칙, 다국어 요구 사항, 테마 제약 및 변경 유형별 검증 기준이 정리되어 있습니다.
+변경하기 전에 [`AGENTS.md`](../AGENTS.md)를 읽어주세요. 저장소의 안전 불변성, 생성 코드 규칙, 현지화 요구사항, 테마 제약 및 검증 기준이 정의되어 있습니다.
